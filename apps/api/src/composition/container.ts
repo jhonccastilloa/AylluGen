@@ -21,6 +21,17 @@ import {
   UpdateSpecieUseCase,
 } from "@ayllugen/core/species/application/use-cases/index";
 import { GetMyAccountUseCase } from "@ayllugen/core/user/application/use-cases/index";
+import {
+  CreateHealthUseCase,
+  UpdateHealthUseCase,
+  CompleteHealthUseCase,
+  CancelHealthUseCase,
+  DeleteHealthUseCase,
+  GetHealthUseCase,
+  ListHealthUseCase,
+  ListUpcomingHealthUseCase,
+} from "@ayllugen/core/health/application/use-cases/index";
+import { HealthController } from "../modules/health/presentation/http/HealthController";
 import { AnimalController } from "../modules/animal/presentation/http/AnimalController";
 import { AuthController } from "../modules/auth/presentation/http/AuthController";
 import { SpecieController } from "../modules/specie/presentation/http/SpecieController";
@@ -30,6 +41,7 @@ import type { IInfrastructure } from "./infrastructure";
 export interface IContainer {
   controllers: {
     animal: AnimalController;
+    health: HealthController;
     specie: SpecieController;
     user: UserController;
     auth: AuthController;
@@ -39,8 +51,9 @@ export interface IContainer {
 export type IContainerControllers = IContainer["controllers"];
 
 export const buildContainer = (infrastructure: IInfrastructure): IContainer => {
-  const { species, users, auth, animals } = infrastructure.repositories;
-  const { idGenerator, passwords, tokens } = infrastructure;
+  const { species, users, auth, animals, health } = infrastructure.repositories;
+  const { idGenerator, passwords, tokens, animalUnitOfWork, healthUnitOfWork } =
+    infrastructure;
 
   const specieController = new SpecieController({
     createSpecieUseCase: new CreateSpecieUseCase(species, idGenerator),
@@ -67,17 +80,29 @@ export const buildContainer = (infrastructure: IInfrastructure): IContainer => {
   });
 
   const animalController = new AnimalController({
-    createAnimalUseCase: new CreateAnimalUseCase(animals, idGenerator),
-    updateAnimalUseCase: new UpdateAnimalUseCase(animals),
-    deleteAnimalUseCase: new DeleteAnimalUseCase(animals),
+    createAnimalUseCase: new CreateAnimalUseCase(animalUnitOfWork, idGenerator),
+    updateAnimalUseCase: new UpdateAnimalUseCase(animalUnitOfWork),
+    deleteAnimalUseCase: new DeleteAnimalUseCase(animalUnitOfWork),
     getAnimalUseCase: new GetAnimalUseCase(animals),
     listAnimalUseCase: new ListAnimalUseCase(animals),
     listAnimalChildrenUseCase: new ListAnimalChildrenUseCase(animals),
   });
 
+  const healthController = new HealthController({
+    createHealthUseCase: new CreateHealthUseCase(healthUnitOfWork, idGenerator),
+    updateHealthUseCase: new UpdateHealthUseCase(healthUnitOfWork),
+    completeHealthUseCase: new CompleteHealthUseCase(healthUnitOfWork),
+    cancelHealthUseCase: new CancelHealthUseCase(healthUnitOfWork),
+    deleteHealthUseCase: new DeleteHealthUseCase(healthUnitOfWork),
+    getHealthUseCase: new GetHealthUseCase(health, animals),
+    listHealthUseCase: new ListHealthUseCase(health, animals),
+    listUpcomingHealthUseCase: new ListUpcomingHealthUseCase(health, animals),
+  });
+
   return {
     controllers: {
       animal: animalController,
+      health: healthController,
       specie: specieController,
       user: userController,
       auth: authController,

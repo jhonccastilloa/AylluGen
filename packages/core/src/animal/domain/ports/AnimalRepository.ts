@@ -1,24 +1,19 @@
-import type {
-  AnimalEntity,
-  AnimalSex,
-  AnimalStatus,
-} from "../entities/AnimalEntity";
+import type { IPagination } from "../../../shared/pagination/Pagination";
+import type { AnimalSex, AnimalStatus } from "../constants/AnimalConstants";
+import type { AnimalEntity } from "../entities/AnimalEntity";
 
-export interface IAnimalQuery {
+export interface IAnimalQuery extends IPagination {
   speciesId?: string;
   sex?: AnimalSex;
   status?: AnimalStatus;
   search?: string;
   parentId?: string;
-  limit: number;
-  offset: number;
 }
 
-export interface IAnimalStore {
+export interface IAnimalRepository {
   findById(userId: string, id: string): Promise<AnimalEntity | null>;
   findByCode(userId: string, code: string): Promise<AnimalEntity | null>;
   findByCrotal(userId: string, crotal: string): Promise<AnimalEntity | null>;
-  speciesExists(userId: string, speciesId: string): Promise<boolean>;
   hasReferences(userId: string, id: string): Promise<boolean>;
   hasAncestor(userId: string, id: string, ancestorId: string): Promise<boolean>;
   hasChildrenBornOnOrBefore(
@@ -33,12 +28,4 @@ export interface IAnimalStore {
   create(animal: AnimalEntity): Promise<AnimalEntity>;
   update(animal: AnimalEntity): Promise<AnimalEntity>;
   delete(userId: string, id: string): Promise<void>;
-}
-
-export interface IAnimalRepository extends IAnimalStore {
-  // Reads, relationship validation and writes share one atomic owner-scoped operation.
-  withOwnerTransaction<T>(
-    userId: string,
-    operation: (store: IAnimalStore) => Promise<T>,
-  ): Promise<T>;
 }

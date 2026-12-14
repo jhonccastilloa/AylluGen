@@ -1,29 +1,27 @@
-import type {
-  AnimalEntity,
-  AnimalSex,
-} from "../../domain/entities/AnimalEntity";
+import type { AnimalSex } from "../../domain/constants/AnimalConstants";
+import type { AnimalEntity } from "../../domain/entities/AnimalEntity";
 import { AnimalError } from "../../domain/errors/AnimalError";
-import type { IAnimalStore } from "../../domain/ports/AnimalRepository";
+import type { IAnimalTransaction } from "../ports/AnimalUnitOfWork";
 import { validateAnimalParent } from "../../domain/services/AnimalRules";
 
 export class AnimalValidator {
   static async validateCreation(
-    store: IAnimalStore,
+    stores: IAnimalTransaction,
     animal: AnimalEntity,
   ): Promise<void> {
     // A new server-generated ID cannot have existing children or be an ancestor.
-    await AnimalValidator.validateCommonRules(store, animal);
+    await AnimalValidator.validateCommonRules(stores, animal);
   }
 
   static async validateUpdate(
-    store: IAnimalStore,
+    stores: IAnimalTransaction,
     previousAnimal: AnimalEntity,
     nextAnimal: AnimalEntity,
   ): Promise<void> {
     if (
       (nextAnimal.sex !== previousAnimal.sex ||
         nextAnimal.speciesId !== previousAnimal.speciesId) &&
-      (await store.hasReferences(nextAnimal.userId, nextAnimal.id))
+      (await stores.animals.hasReferences(nextAnimal.userId, nextAnimal.id))
     ) {
       throw new AnimalError(
         "ANIMAL_IN_USE",
@@ -31,7 +29,23 @@ export class AnimalValidator {
       );
     }
 
-    await AnimalValidator.validateCommonRules(store, nextAnimal);
+    await AnimalValidator.validateCommonRules(stores, nextAnimal);
+
+    if (
+      (nextAnimal.birthDate !== previousAnimal.birthDate ||
+        nextAnimal.exitDate !== previousAnimal.exitDate) &&
+      (await stores.health.hasDateConflict(
+        nextAnimal.userId,
+        nextAnimal.id,
+        nextAnimal.birthDate,
+        nextAnimal.exitDate,
+      ))
+    ) {
+      throw new AnimalError(
+        "ANIMAL_INVALID_DATES",
+        "El nacimiento o la salida contradicen las fechas del historial sanitario.",
+      );
+    }
 
     const parents: [string | null, string | null][] = [
       [previousAnimal.fatherId, nextAnimal.fatherId],
@@ -39,7 +53,13 @@ export class AnimalValidator {
     ];
     for (const [previousId, nextId] of parents) {
       if (nextId === null || nextId === previousId) continue;
-      if (await store.hasAncestor(nextAnimal.userId, nextId, nextAnimal.id)) {
+      if (
+        await stores.animals.hasAncestor(
+          nextAnimal.userId,
+          nextId,
+          nextAnimal.id,
+        )
+      ) {
         throw new AnimalError(
           "ANIMAL_LINEAGE_CYCLE",
           "La relación crearía un ciclo genealógico.",
@@ -50,7 +70,7 @@ export class AnimalValidator {
     if (
       nextAnimal.birthDate !== null &&
       nextAnimal.birthDate !== previousAnimal.birthDate &&
-      (await store.hasChildrenBornOnOrBefore(
+      (await stores.animals.hasChildrenBornOnOrBefore(
         nextAnimal.userId,
         nextAnimal.id,
         nextAnimal.birthDate,
@@ -64,16 +84,16 @@ export class AnimalValidator {
   }
 
   private static async validateCommonRules(
-    store: IAnimalStore,
+    { animals, species }: IAnimalTransaction,
     animal: AnimalEntity,
   ): Promise<void> {
-    if (!(await store.speciesExists(animal.userId, animal.speciesId))) {
+    if (!(await species.exists(animal.userId, animal.speciesId))) {
       throw new AnimalError(
         "ANIMAL_SPECIES_NOT_FOUND",
         "Especie no encontrada.",
       );
     }
-    const sameCode = await store.findByCode(animal.userId, animal.code);
+    const sameCode = await animals.findByCode(animal.userId, animal.code);
     if (sameCode && sameCode.id !== animal.id) {
       throw new AnimalError(
         "ANIMAL_DUPLICATE_CODE",
@@ -81,7 +101,10 @@ export class AnimalValidator {
       );
     }
     if (animal.crotal !== null) {
-      const sameCrotal = await store.findByCrotal(animal.userId, animal.crotal);
+      const sameCrotal = await animals.findByCrotal(
+        animal.userId,
+        animal.crotal,
+      );
       if (sameCrotal && sameCrotal.id !== animal.id) {
         throw new AnimalError(
           "ANIMAL_DUPLICATE_CROTAL",
@@ -95,7 +118,7 @@ export class AnimalValidator {
     ];
     for (const [id, sex] of parents) {
       if (id === null) continue;
-      const parent = await store.findById(animal.userId, id);
+      const parent = await animals.findById(animal.userId, id);
       if (!parent)
         throw new AnimalError(
           "ANIMAL_PARENT_NOT_FOUND",

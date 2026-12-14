@@ -2,26 +2,24 @@ import { AnimalEntity } from "@ayllugen/core/animal/domain/entities/AnimalEntity
 import type {
   IAnimalQuery,
   IAnimalRepository,
-  IAnimalStore,
 } from "@ayllugen/core/animal/domain/ports/AnimalRepository";
 import type { PrismaTransaction } from "@infrastructure/database/prisma/client";
 import type {
   Animal,
   Prisma,
-  PrismaClient,
 } from "@infrastructure/database/prisma/generated/client";
 
-class AnimalPrismaStore implements IAnimalStore {
-  constructor(protected readonly db: PrismaTransaction) {}
+export class AnimalPrismaRepository implements IAnimalRepository {
+  constructor(private readonly db: PrismaTransaction) {}
 
   async findById(userId: string, id: string): Promise<AnimalEntity | null> {
     const row = await this.db.animal.findFirst({ where: { userId, id } });
-    return row ? AnimalPrismaStore.toEntity(row) : null;
+    return row ? AnimalPrismaRepository.toEntity(row) : null;
   }
 
   async findByCode(userId: string, code: string): Promise<AnimalEntity | null> {
     const row = await this.db.animal.findFirst({ where: { userId, code } });
-    return row ? AnimalPrismaStore.toEntity(row) : null;
+    return row ? AnimalPrismaRepository.toEntity(row) : null;
   }
 
   async findByCrotal(
@@ -29,16 +27,7 @@ class AnimalPrismaStore implements IAnimalStore {
     crotal: string,
   ): Promise<AnimalEntity | null> {
     const row = await this.db.animal.findFirst({ where: { userId, crotal } });
-    return row ? AnimalPrismaStore.toEntity(row) : null;
-  }
-
-  async speciesExists(userId: string, speciesId: string): Promise<boolean> {
-    return (
-      (await this.db.species.findFirst({
-        where: { userId, id: speciesId },
-        select: { id: true },
-      })) !== null
-    );
+    return row ? AnimalPrismaRepository.toEntity(row) : null;
   }
 
   async hasReferences(userId: string, id: string): Promise<boolean> {
@@ -139,7 +128,7 @@ class AnimalPrismaStore implements IAnimalStore {
       }),
       this.db.animal.count({ where }),
     ]);
-    return { animals: rows.map(AnimalPrismaStore.toEntity), total };
+    return { animals: rows.map(AnimalPrismaRepository.toEntity), total };
   }
 
   async create(animal: AnimalEntity): Promise<AnimalEntity> {
@@ -147,21 +136,21 @@ class AnimalPrismaStore implements IAnimalStore {
       data: {
         id: animal.id,
         userId: animal.userId,
-        ...AnimalPrismaStore.toData(animal),
+        ...AnimalPrismaRepository.toData(animal),
       },
     });
-    return AnimalPrismaStore.toEntity(row);
+    return AnimalPrismaRepository.toEntity(row);
   }
 
   async update(animal: AnimalEntity): Promise<AnimalEntity> {
     const row = await this.db.animal.update({
       where: { id: animal.id, userId: animal.userId },
       data: {
-        ...AnimalPrismaStore.toData(animal),
+        ...AnimalPrismaRepository.toData(animal),
         clientUpdatedAt: new Date(),
       },
     });
-    return AnimalPrismaStore.toEntity(row);
+    return AnimalPrismaRepository.toEntity(row);
   }
 
   async delete(userId: string, id: string): Promise<void> {
@@ -204,29 +193,5 @@ class AnimalPrismaStore implements IAnimalStore {
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     });
-  }
-}
-
-export class AnimalPrismaRepository
-  extends AnimalPrismaStore
-  implements IAnimalRepository
-{
-  constructor(private readonly client: PrismaClient) {
-    super(client);
-  }
-
-  async withOwnerTransaction<T>(
-    userId: string,
-    operation: (store: IAnimalStore) => Promise<T>,
-  ): Promise<T> {
-    return this.client.$transaction(
-      async (transaction) => {
-        // Lock before reading; reuse the existing per-owner write mutex used by
-        // sync_track. Concurrent Animal mutations cannot validate stale pedigree.
-        await transaction.$queryRaw`SELECT "userId" FROM sync_clocks WHERE "userId" = ${userId} FOR UPDATE`;
-        return operation(new AnimalPrismaStore(transaction));
-      },
-      { isolationLevel: "ReadCommitted" },
-    );
   }
 }

@@ -1,192 +1,156 @@
 import { z } from "zod";
-import { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import {
-  healthRecordCreateSchema,
-  healthRecordUpdateSchema,
-  healthRecordResponseSchema,
-  upcomingTaskResponseSchema,
-  healthRecordUpcomingQuerySchema,
-} from "../../../modules/health/application/schemas/health.schema";
+  createHealthSchema,
+  updateHealthSchema,
+  completeHealthSchema,
+  cancelHealthSchema,
+  healthQuerySchema,
+  healthUpcomingQuerySchema,
+  healthResponseSchema,
+  healthPageResponseSchema,
+} from "../../../modules/health/presentation/http/healthSchema";
 
 export function registerHealthRoutes(
   registry: OpenAPIRegistry,
   bearerAuth: { name: string },
-) {
+): void {
+  const security = [{ [bearerAuth.name]: [] }];
+  const params = z.object({ healthRecordId: z.uuid() });
+  const errors = {
+    400: {
+      description:
+        "Entrada inválida o fechas incompatibles con el nacimiento/salida del animal",
+    },
+    401: { description: "No autenticado" },
+    404: {
+      description: "Intervención o animal inexistente o ajeno a la cuenta",
+    },
+    409: {
+      description:
+        "Estado final, animal inactivo para programación o conflicto de referencias",
+    },
+  };
+  const recordResponse = {
+    description:
+      "Intervención con resumen actual del animal, fechas YYYY-MM-DD y timestamps ISO",
+    content: { "application/json": { schema: healthResponseSchema } },
+  };
+  const pageResponse = {
+    description: "Página de intervenciones y total filtrado antes de paginar",
+    content: { "application/json": { schema: healthPageResponseSchema } },
+  };
+
   registry.registerPath({
     method: "post",
     path: "/api/sanity",
     tags: ["Health"],
-    summary: "Crear registro de salud",
-    description: "Crea un nuevo registro de salud para un animal",
-    security: [{ [bearerAuth.name]: [] }],
+    security,
+    summary: "Programar o registrar una intervención realizada",
+    description:
+      "status explícito SCHEDULED o COMPLETED. Programar requiere animal activo; se permite registrar historia de vendidos/fallecidos respetando sus fechas. Cada próxima intervención es otro registro independiente.",
     request: {
       body: {
-        content: {
-          "application/json": {
-            schema: healthRecordCreateSchema,
-          },
-        },
+        required: true,
+        content: { "application/json": { schema: createHealthSchema } },
       },
     },
-    responses: {
-      201: {
-        description: "Registro de salud creado",
-        content: {
-          "application/json": {
-            schema: healthRecordResponseSchema,
-          },
-        },
-      },
-      400: {
-        description: "Datos inválidos",
-      },
-      401: {
-        description: "No autorizado",
-      },
-    },
+    responses: { ...errors, 201: recordResponse },
   });
-
   registry.registerPath({
     method: "get",
     path: "/api/sanity",
     tags: ["Health"],
-    summary: "Listar registros de salud",
-    description: "Retorna todos los registros de salud del usuario",
-    security: [{ [bearerAuth.name]: [] }],
-    responses: {
-      200: {
-        description: "Lista de registros de salud",
-        content: {
-          "application/json": {
-            schema: z.object({
-              records: z.array(healthRecordResponseSchema),
-            }),
-          },
-        },
-      },
-      401: {
-        description: "No autorizado",
-      },
-    },
+    security,
+    summary: "Consultar historial sanitario paginado",
+    description:
+      "Incluye todos los estados por defecto. Filtros combinables con AND y rangos inclusivos; null no coincide con un rango de fechas. Orden createdAt DESC, id ASC. limit y offset solo admiten dígitos decimales. Se rechazan parámetros desconocidos o repetidos.",
+    request: { query: healthQuerySchema },
+    responses: { ...errors, 200: pageResponse },
   });
-
   registry.registerPath({
     method: "get",
     path: "/api/sanity/upcoming",
     tags: ["Health"],
-    summary: "Próximas tareas de salud",
-    description: "Retorna las próximas tareas de salud vencidas o próximas",
-    security: [{ [bearerAuth.name]: [] }],
-    request: {
-      query: healthRecordUpcomingQuerySchema,
-    },
-    responses: {
-      200: {
-        description: "Lista de próximas tareas",
-        content: {
-          "application/json": {
-            schema: z.array(upcomingTaskResponseSchema),
-          },
-        },
-      },
-      401: {
-        description: "No autorizado",
-      },
-    },
+    security,
+    summary: "Consultar agenda, incluidas tareas vencidas",
+    description:
+      "Solo SCHEDULED de animales ACTIVE, orden scheduledDate ASC, id ASC. Sin extremos de fecha incluye vencidas, hoy y hasta hoy UTC + 30 días inclusive. Con algún extremo respeta ese intervalo y deja abierto el omitido. Misma paginación que el historial; no admite daysAhead ni status.",
+    request: { query: healthUpcomingQuerySchema },
+    responses: { ...errors, 200: pageResponse },
   });
-
   registry.registerPath({
     method: "get",
-    path: "/api/sanity/{id}",
+    path: "/api/sanity/{healthRecordId}",
     tags: ["Health"],
-    summary: "Obtener registro de salud",
-    description: "Retorna un registro de salud específico",
-    security: [{ [bearerAuth.name]: [] }],
-    request: {
-      params: z.object({
-        id: z.uuid().describe("Health Record ID"),
-      }),
-    },
-    responses: {
-      200: {
-        description: "Registro de salud encontrado",
-        content: {
-          "application/json": {
-            schema: healthRecordResponseSchema,
-          },
-        },
-      },
-      401: {
-        description: "No autorizado",
-      },
-      404: {
-        description: "Registro no encontrado",
-      },
-    },
+    security,
+    summary: "Consultar una intervención",
+    request: { params },
+    responses: { ...errors, 200: recordResponse },
   });
-
   registry.registerPath({
     method: "put",
-    path: "/api/sanity/{id}",
+    path: "/api/sanity/{healthRecordId}",
     tags: ["Health"],
-    summary: "Actualizar registro de salud",
-    description: "Actualiza un registro de salud existente",
-    security: [{ [bearerAuth.name]: [] }],
+    security,
+    summary: "Corregir datos o reprogramar una intervención",
+    description:
+      "Actualización parcial no vacía. Omitido conserva; null limpia solo opcionales. id, animalId, status, propietario y timestamps no son editables. performedDate solo en COMPLETED; cancellationReason solo en CANCELLED. scheduledDate solo admite null en COMPLETED. Reprogramar una pendiente exige animal activo; corregir textos o datos históricos no reabre estados finales.",
     request: {
-      params: z.object({
-        id: z.uuid().describe("Health Record ID"),
-      }),
+      params,
       body: {
-        content: {
-          "application/json": {
-            schema: healthRecordUpdateSchema,
-          },
-        },
+        required: true,
+        content: { "application/json": { schema: updateHealthSchema } },
       },
     },
-    responses: {
-      200: {
-        description: "Registro actualizado",
-        content: {
-          "application/json": {
-            schema: healthRecordResponseSchema,
-          },
-        },
-      },
-      400: {
-        description: "Datos inválidos",
-      },
-      401: {
-        description: "No autorizado",
-      },
-      404: {
-        description: "Registro no encontrado",
-      },
-    },
+    responses: { ...errors, 200: recordResponse },
   });
-
+  registry.registerPath({
+    method: "post",
+    path: "/api/sanity/{healthRecordId}/complete",
+    tags: ["Health"],
+    security,
+    summary: "Completar una intervención programada",
+    description:
+      "Conserva la fecha programada y registra performedDate. Permite completar retrospectivamente tras venta/fallecimiento respetando las fechas conocidas. Repetir sobre un estado final devuelve 409.",
+    request: {
+      params,
+      body: {
+        required: true,
+        content: { "application/json": { schema: completeHealthSchema } },
+      },
+    },
+    responses: { ...errors, 200: recordResponse },
+  });
+  registry.registerPath({
+    method: "post",
+    path: "/api/sanity/{healthRecordId}/cancel",
+    tags: ["Health"],
+    security,
+    summary: "Cancelar una intervención programada",
+    description:
+      "Admite {} o cancellationReason opcional, incluso con animal inactivo. Conserva planificación y notas. Repetir sobre un estado final devuelve 409; no permite reabrir.",
+    request: {
+      params,
+      body: {
+        required: true,
+        content: { "application/json": { schema: cancelHealthSchema } },
+      },
+    },
+    responses: { ...errors, 200: recordResponse },
+  });
   registry.registerPath({
     method: "delete",
-    path: "/api/sanity/{id}",
+    path: "/api/sanity/{healthRecordId}",
     tags: ["Health"],
-    summary: "Eliminar registro de salud",
-    description: "Elimina un registro de salud",
-    security: [{ [bearerAuth.name]: [] }],
-    request: {
-      params: z.object({
-        id: z.uuid().describe("Health Record ID"),
-      }),
-    },
+    security,
+    summary: "Eliminar físicamente un registro incorrecto",
+    description:
+      "Admite cualquier estado y animales inactivos; respeta referencias restrictivas. Repetir el borrado devuelve 404.",
+    request: { params },
     responses: {
-      204: {
-        description: "Registro eliminado",
-      },
-      401: {
-        description: "No autorizado",
-      },
-      404: {
-        description: "Registro no encontrado",
-      },
+      ...errors,
+      204: { description: "Registro eliminado, sin cuerpo" },
     },
   });
 }

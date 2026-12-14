@@ -43,7 +43,7 @@ Express → autenticación → SpecieRouter → SpecieController
 - El core contiene reglas y orquestación de negocio; depende de puertos, no de Express, Prisma, Inversify o apps.
 - El repositorio recibe `userId` por operación y aplica el alcance por propietario. No mantiene un usuario configurado permanentemente.
 - `buildInfrastructure` construye los adaptadores y expone repositorios, generador de IDs, hasher y servicio de tokens mediante sus puertos. `buildContainer` recibe esas dependencias y ensambla los casos de uso y controladores al arrancar.
-- Los repositorios reciben obligatoriamente el cliente de persistencia por constructor; `buildInfrastructure` inyecta la instancia Prisma. Species y User reciben `PrismaTransaction`; Auth recibe `PrismaClient` porque inicia transacciones. No se utilizan clientes globales como valores por defecto en los repositorios migrados.
+- Los repositorios reciben el cliente de persistencia por constructor. Species, User, Animal y Salud reciben `PrismaTransaction`. Auth y las unidades de trabajo de Animal y Salud reciben `PrismaClient` porque inician transacciones. `buildInfrastructure` inyecta la instancia Prisma; cada unidad de trabajo construye adaptadores locales con el cliente transaccional.
 - Los adaptadores de persistencia seleccionan explícitamente las propiedades de dominio al reconstruir entidades, evitando propagar filas completas mediante spread. Sus métodos públicos declaran los retornos definidos por el puerto, incluido `Promise<Entidad | null>` para búsquedas que pueden no encontrar resultados.
 - Cada controlador recibe un objeto `I<Modulo>UseCases` con propiedades explícitas terminadas en `UseCase`. Todos los controladores se construyen en variables locales antes del retorno del contenedor.
 
@@ -67,8 +67,41 @@ En los módulos migrados, los contratos de respuesta y su conversión siguen est
 - El mapper selecciona explícitamente los campos públicos, convierte fechas a ISO cuando corresponde y reutiliza otros mappers para respuestas anidadas. Evitar propagar entidades o resultados completos mediante spread a la respuesta HTTP.
 - Los métodos del controlador declaran `Promise<HttpResult<DTO>>`, `Promise<HttpResult<DTO[]>>` para listas o `Promise<HttpResult<null>>` para respuestas sin contenido. Construyen el resultado con `ok`, `created` o `noContent`.
 - Los DTOs HTTP pertenecen a presentación; el core devuelve entidades o resultados de aplicación. Los esquemas Zod y OpenAPI deben mantenerse alineados con los contratos HTTP.
+- Usar `z.object()` en Auth, creación y edición. Zod descarta las propiedades desconocidas; pasar al caso de uso solo el resultado de `parse()`, el usuario autenticado y los identificadores de la ruta. En PUT parciales debe quedar al menos un campo editable después de descartar los extras.
+- Usar `z.strictObject()` en filtros, paginación y acciones donde ignorar un error de escritura cambiaría el resultado, como completar o cancelar una intervención. Los campos adicionales producen `400 VALIDATION_ERROR`. En las pruebas, validar las respuestas con esquemas estrictos para detectar campos privados inesperados.
 
 Por ejemplo, registro, login y refresh usan `AuthDtoMapper.toResponse(...)` para devolver `IAuthResponseDto`; este mapper delega la conversión del usuario a `UserDtoMapper.toResponse(...)`. Logout y cambio de contraseña devuelven `HttpResult<null>` con estado 204.
+
+### Paginación compartida
+
+Los listados paginados usan `limit` y `offset`. Este estándar ya se aplica al listado de animales, hijos directos, historial sanitario y agenda.
+
+| Parámetro | Significado                                             | Rango inclusivo             | Si se omite |
+| --------- | ------------------------------------------------------- | --------------------------- | ----------- |
+| `limit`   | Máximo de elementos de la página                        | 1–100                       | 50          |
+| `offset`  | Cantidad de coincidencias que se omiten desde el inicio | 0–`Number.MAX_SAFE_INTEGER` | 0           |
+
+En HTTP cada parámetro admite una sola cadena de dígitos decimales. Los valores vacíos, espacios, signos, fracciones, notación exponencial o hexadecimal, parámetros repetidos y campos desconocidos devuelven `400 VALIDATION_ERROR`. Por ejemplo, `?limit=20&offset=20` solicita la segunda página de 20 elementos; `?limit=1e2` y `?offset=` son inválidos.
+
+**Cómo añadir un listado:**
+
+1. **Core:** usar [Pagination.ts](../../packages/core/src/shared/pagination/Pagination.ts). La entrada del caso de uso extiende `Partial<IPagination>` y la consulta del repositorio extiende `IPagination`. Aplicar `withPaginationDefaults(input)` y comprobar `isValidPagination` antes de leer el repositorio. Si falla, lanzar el error de validación propio del módulo. El core recibe números, incluso cuando se invoca sin HTTP.
+2. **HTTP:** importar [paginationSchema](src/presentation/http/paginationSchema.ts). Usarlo directamente si solo se pagina, como en hijos directos, o extenderlo con los filtros del módulo. Evitar `z.coerce.number()` y las copias locales de límites o valores predeterminados.
+3. **Persistencia:** aplicar propietario y filtros tanto al listado como al conteo. Ordenar de forma determinista con un desempate único, por ejemplo `id ASC`. En Prisma usar `take: query.limit` y `skip: query.offset`. `total` cuenta todas las coincidencias antes de paginar; si el desplazamiento supera el total, devolver una lista vacía con el total filtrado. El orden estable no garantiza una instantánea entre solicitudes concurrentes.
+4. **OpenAPI y pruebas:** registrar en `request.query` el mismo esquema que valida el controlador. Comprobar límites, valores omitidos, parámetros inválidos y el total filtrado. Añadir la ruta a [la prueba del contrato compartido](tests/unit/validation/pagination.test.ts) para verificar los parámetros generados.
+
+Ejemplo de consulta con filtros, como en [Animal](src/modules/animal/presentation/http/animalSchema.ts):
+
+```ts
+export const animalQuerySchema = paginationSchema.extend({
+  speciesId: z.uuid().optional(),
+  sex: sexSchema.optional(),
+  status: z.enum([...ANIMAL_STATUSES, "ALL"]).default("ACTIVE"),
+  search: z.string().trim().max(ANIMAL_IDENTIFIER_MAX_LENGTH).optional(),
+});
+```
+
+El nombre de la colección pertenece al contrato de cada módulo: Animal devuelve `{ animals, total }` y Salud devuelve `{ records, total }`.
 
 ### Contratos de los casos de uso
 
@@ -80,6 +113,12 @@ Por ejemplo, registro, login y refresh usan `AuthDtoMapper.toResponse(...)` para
 - El sufijo `Result` describe los datos de una operación exitosa; los errores se propagan mediante excepciones de dominio. La carpeta `results` es una convención del proyecto para contratos compartidos.
 - El mapper HTTP transforma el resultado de aplicación en el DTO de respuesta. `AuthDtoMapper.toResponse(result: IAuthResult)` devuelve `IAuthResponseDto`, cuyo usuario es `IUserResponseDto`. El core permanece independiente de los contratos HTTP.
 
+### Constantes del dominio
+
+Animal y Salud definen sus valores permitidos y límites de texto en `domain/constants/AnimalConstants.ts` y `domain/constants/HealthConstants.ts`. Las listas se declaran con `as const` y los tipos se derivan con `(typeof LISTA)[number]`. Las entidades, validadores y esquemas Zod reutilizan estas constantes. `ALL` solo amplía los filtros de consulta; cada operación conserva sus restricciones, como admitir únicamente `SCHEDULED` o `COMPLETED` al crear una intervención.
+
+Prisma mantiene sus propios enums. Después de generar el cliente, `tests/unit/infrastructure/domain-enums.test.ts` compara sus valores con los del core sin depender del orden de declaración.
+
 ### Construcción y reconstrucción de entidades
 
 - Las entidades tienen constructor privado y `create()` valida las invariantes de creación. Species valida identidad, nombre y descripción, y normaliza sus textos. User exige ID y hash no vacíos, DNI de ocho dígitos y fechas `Date` válidas; conserva los valores originales. RefreshToken exige usuario y token no vacíos y una fecha válida, que puede estar en el pasado.
@@ -87,6 +126,7 @@ Por ejemplo, registro, login y refresh usan `AuthDtoMapper.toResponse(...)` para
 - `restore()` se reserva para entidades reconstruidas por adaptadores de persistencia. En User y Species confía en los datos persistidos: omite las validaciones de `create()` (incluidas las fechas de User) y la normalización, conservando los valores almacenados. Mantiene las mismas copias defensivas que la creación y espera los tipos declarados, incluidas instancias `Date`; no es una entrada para datos HTTP.
 - RefreshToken utiliza únicamente `create()`, ya que actualmente no necesita reconstrucción desde persistencia. Se añade `restore()` cuando existe ese uso concreto.
 - Animal utiliza strings `YYYY-MM-DD` para fechas de calendario y `Date` con copias defensivas para timestamps. `create()` valida y normaliza código/crotal; `restore()` confía en persistencia. `isFounder` es derivado, no persistido.
+- Animal y Salud usan `shared/dates/isCalendarDate.ts` del core para comprobar el formato `YYYY-MM-DD` y la existencia del día (años 0001–9999). Cada dominio decide qué fechas pueden ser futuras y qué error devolver. Por ejemplo, Salud permite programar para mañana, pero no registrar como realizada una intervención de mañana.
 
 ## Errores
 
@@ -112,13 +152,37 @@ La migración `20261101010000_species_physical_deletion` termina los borrados l�
 
 Animal está migrado con creación, actualización parcial, consulta con padres directos, listado filtrado/paginado, hijos directos paginados y eliminación física restringida. Sus contratos y decisiones se detallan en [Animal](docs/ANIMAL_MODULE.md). Las rutas y su registro OpenAPI reflejan este alcance.
 
-Las mutaciones usan `IAnimalRepository.withOwnerTransaction`, que entrega un `IAnimalStore` para ejecutar lecturas, reglas y escritura dentro de la misma operación atómica. Esta separación responde a la validación real de genealogía, unicidad y fechas: no introduce un gestor transaccional compartido entre módulos. Prisma implementa el store con un cliente transaccional nuevo y bloquea la fila del propietario en `sync_clocks` antes de leer, con aislamiento Read Committed. Así reutiliza el mutex que ya emplean los triggers técnicos, sin clientes mutables ni una cadena de servicios legacy.
+Las mutaciones usan `IAnimalUnitOfWork.withOwnerTransaction`, que entrega `IAnimalTransaction` con `animals: IAnimalRepository`, `species: ISpecieReader` y `health: IHealthHistoryReader`. Animal importa los lectores de `species/domain/ports/SpecieReader.ts` y `health/domain/ports/HealthHistoryReader.ts` para comprobar una especie propia y detectar conflictos cronológicos.
 
-Las reglas entre animales están en el dominio; la aplicación consulta especie, padres, referencias y ascendencia a través del puerto. La existencia de una especie propia es una consulta de relación del store, ejecutada en la misma transacción. El adaptador realiza filtros, paginación, conteos y recorrido de ascendencia en PostgreSQL. La consulta de hijos incluye todos los estados, mientras que el listado general usa activos por defecto.
+`AnimalPrismaUnitOfWork` construye `AnimalPrismaRepository`, `SpeciePrismaReader` y `HealthHistoryPrismaReader` con el mismo cliente transaccional. El repositorio de Animal conserva la genealogía y `hasReferences`, una consulta de relaciones entrantes. El detalle y los listados usan directamente el repositorio raíz. La consulta de hijos incluye todos los estados, mientras que el listado general usa activos por defecto.
 
-`application/services/AnimalValidator.ts` agrupa los métodos estáticos `validateCreation(store, animal)` y `validateUpdate(store, previousAnimal, nextAnimal)`, con comprobaciones comunes en un método privado estático. Actualización recibe el estado anterior y el propuesto para comprobar ciclos, fechas de hijos y restricciones de especie/sexo cuando corresponde. El caso de uso pasa el `IAnimalStore` de `withOwnerTransaction` en cada llamada. El validador no almacena estado ni dependencias compartidas y no requiere instancias en composición.
+`AnimalValidator` recibe el contexto local en `validateCreation(stores, animal)` y `validateUpdate(stores, previousAnimal, nextAnimal)`. Estos métodos estáticos coordinan las comprobaciones de especie, unicidad, parentesco, fechas y referencias. Las reglas puras entre animales permanecen en el dominio.
 
 `20261110000000_animal_lifecycle` retira el trigger destructivo `sync_animal_deleted`, reemplaza cascadas/desvinculaciones por restricciones y añade claves foráneas para reproductores macho/hembra. Conserva el seguimiento técnico y las comprobaciones de ownership, actualizadas al nuevo modelo, con comprobación adicional de ciclos y cronología parental. Mantiene timestamps de dispositivo como infraestructura. Las pruebas PostgreSQL son opt-in; su omisión no acredita integración ni aplicación de la migración.
+
+### Referencia Salud
+
+Salud tiene core en `packages/core/src/health`, repositorio `HealthPrismaRepository` y unidad de trabajo `IHealthUnitOfWork` en `health/application/ports`. El repositorio conserva las operaciones sanitarias y los listados con proyección del animal; la búsqueda individual de animales pertenece a `IAnimalReader`, del módulo Animal. Las consultas reciben ambos contratos y las mutaciones reciben la unidad de trabajo.
+
+`HealthPrismaUnitOfWork` entrega `animals: IAnimalReader` y `health: IHealthRepository`. Reutiliza `AnimalPrismaRepository` y construye un repositorio sanitario con el mismo cliente transaccional; cada callback recibe instancias nuevas.
+
+Las unidades de Animal y Salud comparten `withPrismaOwnerTransaction` en `infrastructure/database/ownerTransaction.ts`. Abre la transacción Read Committed, bloquea la fila del propietario en `sync_clocks` antes de las lecturas y aborta si falta esa fila. El resultado del callback determina la confirmación o el rollback. La composición ensambla las ocho operaciones HTTP de Salud en `/api/sanity`. Consultar [contratos y verificación de Salud](docs/HEALTH_MODULE.md).
+
+### Criterio de repositorios y transacciones
+
+- Cada módulo publica sus lectores en archivos independientes de `domain/ports`. Las unidades de trabajo importan esos contratos con `import type` y definen únicamente el contexto transaccional y la unidad de trabajo. Por ejemplo, Salud consume `IAnimalReader`, que devuelve un `IAnimalSummary` compatible con la entidad existente.
+- Repositorios y lectores definen contratos independientes. TypeScript comprueba su compatibilidad estructural al inyectarlos: `IAnimalRepository.findById` devuelve `AnimalEntity | null`, compatible con `IAnimalSummary | null` de `IAnimalReader`. Así Salud reutiliza la misma búsqueda. `ISpecieReader.exists` e `IHealthHistoryReader.hasDateConflict` usan adaptadores especializados que devuelven un booleano.
+- Coordinar lecturas, reglas y escrituras que deban ser atómicas con una unidad de trabajo acotada. Los contratos pertenecen a aplicación/core y la implementación administra clientes y bloqueos en infraestructura. No pasar clientes Prisma a casos de uso ni cambiar el cliente de repositorios compartidos.
+- Mantener consultas de lectura eficientes: los listados pueden combinar tablas y devolver proyecciones específicas. El resumen del animal en el historial sanitario no requiere cargar animales uno por uno.
+- La unidad de trabajo no garantiza por sí sola exclusión mutua ni una instantánea estable. Definir aislamiento, bloqueos y protocolo de escritores según las reglas, y comprobarlos con integración real.
+- Animal y Salud tienen unidades de trabajo independientes; Auth conserva operaciones atómicas específicas. Las migraciones posteriores deben evaluar sus necesidades concretas siguiendo este criterio.
+
+Referencias revisadas para esta decisión:
+
+- [Esdrasmelo/typescript-hexagonal-architecture](https://github.com/Esdrasmelo/typescript-hexagonal-architecture/tree/8f39d31e6ec414d0cf6fbce1fbce949542773cb1): `AddMemberUseCase` coordina repositorios separados; `OrganizationPrismaRepository.createWithOwner` encapsula una escritura atómica específica. Sus lecturas de membresía no equivalen al protocolo de bloqueo de Ayllu.
+- [Cockburn, arquitectura hexagonal](https://alistair.cockburn.us/hexagonal-architecture): puertos definidos por propósito e independencia de infraestructura; no prescribe un repositorio por tabla.
+- [Cosmic Python, Unit of Work](https://www.cosmicpython.com/book/chapter_06_uow.html): coordinación de repositorios mediante una sesión transaccional común.
+- [Microsoft, diseño de persistencia DDD](https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/infrastructure-persistence-layer-design): repositorios por agregado y consultas de lectura que pueden combinar datos.
 
 ### Pasos
 
@@ -127,7 +191,7 @@ Las reglas entre animales están en el dominio; la aplicación consulta especie,
 3. Implementar adaptador de persistencia y presentación en la API: esquemas, DTOs, mapper, controlador y router según lo necesario.
 4. Construir dependencias en `src/composition` e inyectar el controlador al registro de rutas.
 5. Añadir pruebas de comportamiento según el cambio. Usar integración real cuando sea necesario verificar restricciones o transacciones.
-6. Registrar OpenAPI explícitamente si corresponde; montar un router no genera documentación Swagger.
+6. Registrar cada operación activa en [OpenAPI](OPENAPI_ARCHITECTURE.md) usando los esquemas del controlador. Al desactivar un router, retirar también su registro del índice y actualizar la prueba del inventario público.
 
 Usar entradas públicas existentes como:
 
@@ -156,7 +220,8 @@ Los casos de uso de Auth construyen `RefreshTokenEntity.create(...)` con usuario
 En Auth, registro y cambio de contraseña construyen `PlainPassword.create(...)`, un objeto de valor que valida la política antes del hashing. `IPasswordHasher.hash` recibe `PlainPassword`; `verify` recibe un `string` para no aplicar nuevas reglas a credenciales existentes. `UserEntity` conserva únicamente el hash. La representación de texto/JSON de `PlainPassword` está redactada; el adaptador de hashing accede explícitamente a `value`.
 
 - Los módulos anteriores pendientes conservan servicios, Inversify y otras convenciones. User/Auth ya migraron: sus entidades, puertos y casos de uso están en `packages/core/src/user` y `auth`; los adaptadores de la API usan `presentation/http` e `infrastructure`. `AuthRepository` define operaciones atómicas de cuenta/sesiones sin exponer Prisma al core. El antiguo archivo `auth/application/schemas/auth.schema.ts` conserva únicamente la inicialización OpenAPI que todavía importa sync.
-- Species, Animal, Auth y `/users/me` están montados. La reactivación de los demás módulos forma parte de migraciones posteriores.
+- Species, Animal, Salud, Auth y `/users/me` están montados. La reactivación de los demás módulos forma parte de migraciones posteriores.
+- Salud retiró servicio, entidad, puerto y adaptadores legacy, junto con sus imports antiguos de Animal. Conserva únicamente `health/application/schemas/health.schema.ts`, porque Sync consume `healthRecordCreateSchema.shape.type`. El contrato activo está en `health/presentation/http/healthSchema.ts`.
 - Animal conserva únicamente contratos legacy que aún importan módulos pendientes: `domain/entities/Animal.ts`, `domain/repositories/IAnimalRepository.ts`, `domain/services/AnimalRules.ts` y `application/schemas/animal.schema.ts`. Sus antiguos servicio, repositorio concreto, controlador y router se retiraron. Sync/mobile requieren una migración posterior al nuevo contrato Animal antes de reactivarse.
 - Conservar las migraciones SQL y sus constraints/triggers. Una reorganización de código no justifica cambiar garantías de persistencia.
 - Los documentos especializados de sync y OpenAPI describen sus propios subsistemas y necesitan revisión cuando se trabaje en ellos.
@@ -167,6 +232,6 @@ En Auth, registro y cambio de contraseña construyen `PlainPassword.create(...)`
 - Alinear la búsqueda de nombres sin distinción de mayúsculas con la unicidad de la base.
 - Definir la política ante actualizaciones concurrentes y la garantía del borrado frente a asociaciones de animales.
 - Ampliar información de diagnóstico cuando se defina una política para detalles técnicos. La composición inyecta la instancia compartida de `infrastructure/logging/logger.ts`, construida mediante `createLogger.ts`, con contrato `shared/logging/Logger.ts` y contexto HTTP antes de los parsers. La instancia compartida es transitoria hasta migrar los consumidores antiguos a inyección.
-- Adaptar pruebas e imports antiguos y completar OpenAPI.
+- Adaptar pruebas e imports antiguos.
 
 El mapeo correcto de errores HTTP no garantiza atomicidad ni detección de actualizaciones perdidas. Consultar [README](README.md) para comandos y limitaciones de las verificaciones.

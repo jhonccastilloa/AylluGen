@@ -42,7 +42,7 @@ export class SpeciePrismaRepository implements ISpecieRepository {
     return count > 0;
   }
 
-  async insert(specie: SpecieEntity): Promise<SpecieEntity> {
+  async create(specie: SpecieEntity): Promise<SpecieEntity> {
     const row = await this.db.species.create({
       data: {
         id: specie.id,

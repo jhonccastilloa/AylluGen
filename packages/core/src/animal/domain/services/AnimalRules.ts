@@ -1,4 +1,5 @@
-import type { AnimalEntity, AnimalSex } from "../entities/AnimalEntity";
+import type { AnimalSex } from "../constants/AnimalConstants";
+import type { AnimalEntity } from "../entities/AnimalEntity";
 import { AnimalError } from "../errors/AnimalError";
 
 export function validateAnimalParent(

@@ -2,21 +2,22 @@ import type { AnimalEntity } from "@ayllugen/core/animal/domain/entities/AnimalE
 import type {
   IAnimalQuery,
   IAnimalRepository,
-  IAnimalStore,
 } from "@ayllugen/core/animal/domain/ports/AnimalRepository";
 
 // Behavior fake for core/HTTP tests, not a substitute for PostgreSQL transactions.
 export class AnimalMemoryRepository implements IAnimalRepository {
-  readonly animals = new Map<string, AnimalEntity>();
-  readonly species = new Map<string, string>();
+  constructor(readonly animals = new Map<string, AnimalEntity>()) {}
   readonly referenced = new Set<string>();
+  readonly healthRecords = new Map<
+    string,
+    {
+      userId: string;
+      animalId: string;
+      scheduledDate: string | null;
+      performedDate: string | null;
+    }
+  >();
 
-  async withOwnerTransaction<T>(
-    _userId: string,
-    operation: (store: IAnimalStore) => Promise<T>,
-  ): Promise<T> {
-    return operation(this);
-  }
   async findById(userId: string, id: string): Promise<AnimalEntity | null> {
     const animal = this.animals.get(id);
     return animal?.userId === userId ? animal : null;
@@ -38,12 +39,12 @@ export class AnimalMemoryRepository implements IAnimalRepository {
       ) ?? null
     );
   }
-  async speciesExists(userId: string, speciesId: string): Promise<boolean> {
-    return this.species.get(speciesId) === userId;
-  }
   async hasReferences(userId: string, id: string): Promise<boolean> {
     return (
       this.referenced.has(id) ||
+      [...this.healthRecords.values()].some(
+        (record) => record.userId === userId && record.animalId === id,
+      ) ||
       [...this.animals.values()].some(
         (animal) =>
           animal.userId === userId &&
@@ -69,6 +70,7 @@ export class AnimalMemoryRepository implements IAnimalRepository {
     }
     return false;
   }
+
   async hasChildrenBornOnOrBefore(
     userId: string,
     id: string,

@@ -2,17 +2,11 @@ import express from "express";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
-import {
-  CreateAnimalUseCase,
-  UpdateAnimalUseCase,
-  DeleteAnimalUseCase,
-  GetAnimalUseCase,
-  ListAnimalUseCase,
-  ListAnimalChildrenUseCase,
-} from "@ayllugen/core/animal/application/use-cases/index";
 import { AnimalMemoryRepository } from "../../helpers/AnimalMemoryRepository";
-import { AnimalController } from "../../../src/modules/animal/presentation/http/AnimalController";
-import { createAnimalRouter } from "../../../src/modules/animal/presentation/http/AnimalRouter";
+import { AnimalMemoryUnitOfWork } from "../../helpers/AnimalMemoryUnitOfWork";
+import { buildInfrastructure } from "../../../src/composition/infrastructure";
+import { buildContainer } from "../../../src/composition/container";
+import { createRoutes } from "../../../src/presentation/routes";
 import {
   animalResponseSchema,
   animalDetailResponseSchema,
@@ -30,6 +24,7 @@ import { registerAnimalsRoutes } from "../../../src/infrastructure/openapi/featu
 
 describe("Animal HTTP and business rules", () => {
   const repo = new AnimalMemoryRepository();
+  const unitOfWork = new AnimalMemoryUnitOfWork(repo);
   const owner = randomUUID();
   const other = randomUUID();
   const speciesId = randomUUID();
@@ -43,19 +38,13 @@ describe("Animal HTTP and business rules", () => {
   let server: Server;
   let base: string;
   beforeAll(async () => {
-    const controller = new AnimalController({
-      createAnimalUseCase: new CreateAnimalUseCase(repo, {
-        generate: randomUUID,
-      }),
-      updateAnimalUseCase: new UpdateAnimalUseCase(repo),
-      deleteAnimalUseCase: new DeleteAnimalUseCase(repo),
-      getAnimalUseCase: new GetAnimalUseCase(repo),
-      listAnimalUseCase: new ListAnimalUseCase(repo),
-      listAnimalChildrenUseCase: new ListAnimalChildrenUseCase(repo),
-    });
+    const infrastructure = buildInfrastructure();
+    infrastructure.repositories.animals = repo;
+    infrastructure.animalUnitOfWork = unitOfWork;
+    const { controllers } = buildContainer(infrastructure);
     const app = express();
     app.use(express.json());
-    app.use("/api/animals", createAnimalRouter(controller));
+    app.use("/api", createRoutes(controllers));
     app.use(makeErrorHandler({ error: jest.fn() } as unknown as ILogger));
     server = await new Promise<Server>((resolve) => {
       const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
@@ -64,10 +53,11 @@ describe("Animal HTTP and business rules", () => {
   });
   beforeEach(() => {
     repo.animals.clear();
-    repo.species.clear();
+    unitOfWork.species.clear();
     repo.referenced.clear();
-    repo.species.set(speciesId, owner);
-    repo.species.set(otherSpeciesId, other);
+    repo.healthRecords.clear();
+    unitOfWork.species.set(speciesId, owner);
+    unitOfWork.species.set(otherSpeciesId, other);
   });
   afterAll(async () => {
     await new Promise<void>((resolve, reject) =>
@@ -262,7 +252,7 @@ describe("Animal HTTP and business rules", () => {
       "ANIMAL_INVALID_PARENT",
     );
     const species2 = randomUUID();
-    repo.species.set(species2, owner);
+    unitOfWork.species.set(species2, owner);
     const unrelated = await create({ speciesId: species2, sex: "MALE" });
     await expectError(
       await request("PUT", `/${son.id}`, { fatherId: unrelated.id }),
@@ -320,7 +310,7 @@ describe("Animal HTTP and business rules", () => {
       "ANIMAL_IN_USE",
     );
     const species2 = randomUUID();
-    repo.species.set(species2, owner);
+    unitOfWork.species.set(species2, owner);
     await expectError(
       await request("PUT", `/${animal.id}`, { speciesId: species2 }),
       409,
@@ -398,7 +388,31 @@ describe("Animal HTTP and business rules", () => {
     expect(children.animals[0].status).toBe("SOLD");
   });
 
-  test("rejects invalid query values, empty updates and client-owned internal fields", async () => {
+  test("ignores extra fields on create and update without overriding animal identity or derived values", async () => {
+    const extra = {
+      id: randomUUID(),
+      userId: other,
+      isFounder: false,
+      createdAt: "client",
+    };
+    const animal = await create(extra);
+    expect(animal.id).not.toBe(extra.id);
+    expect(animal.isFounder).toBe(true);
+    const updated = await request("PUT", `/${animal.id}`, {
+      ...extra,
+      code: "New",
+    });
+    expect(updated.status).toBe(200);
+    expect(animalResponseSchema.parse(await updated.json())).toMatchObject({
+      id: animal.id,
+      code: "NEW",
+      isFounder: true,
+      createdAt: animal.createdAt,
+    });
+    expect(repo.animals.get(animal.id)?.userId).toBe(owner);
+  });
+
+  test("rejects invalid query values and updates with no valid editable fields", async () => {
     const animal = await create();
     for (const body of [
       {},
@@ -419,6 +433,33 @@ describe("Animal HTTP and business rules", () => {
     ]) {
       await expectError(await request("GET", `?${query}`), 400);
     }
+  });
+
+  test("rejects non-decimal, empty and repeated pagination on both animal listings", async () => {
+    const parent = await create();
+    for (const path of ["", `/${parent.id}/children`]) {
+      for (const query of [
+        "limit=1e2",
+        "limit=0x10",
+        "limit=1.0",
+        "offset=",
+        "offset=%20",
+        "offset=9007199254740992",
+        "limit=1&limit=2",
+        "offset[]=1",
+      ]) {
+        await expectError(
+          await request("GET", `${path}?${query}`),
+          400,
+          "VALIDATION_ERROR",
+        );
+      }
+    }
+    await expectError(
+      await request("GET", `/${parent.id}/children?status=ALL`),
+      400,
+      "VALIDATION_ERROR",
+    );
   });
 
   test("OpenAPI describes the active operations and date-only contracts", () => {

@@ -4,9 +4,11 @@ API Node.js/TypeScript con Express, Prisma/PostgreSQL, Zod y JWT dentro de un mo
 
 ## Estado del refactor
 
-Migración incremental hacia arquitectura hexagonal. **Species, Animal, User y Auth están integrados**: dominio y casos de uso en `packages/core`, adaptadores en `src/modules` y ensamblaje explícito en `src/composition`.
+Migración incremental hacia arquitectura hexagonal. **Species, Animal, User, Auth y Salud están integrados**: dominio y casos de uso en `packages/core`, adaptadores en `src/modules` y ensamblaje explícito en `src/composition`.
 
 Los módulos anteriores permanecen como código pendiente de migración. Su presencia en el repositorio no implica que sus rutas estén montadas ni que sean el patrón para desarrollos nuevos.
+
+Salud tiene core, repositorio Prisma, integración inversa de fechas con Animal y ocho operaciones HTTP documentadas en OpenAPI. Sus mutaciones utilizan una unidad de trabajo acotada que coordina el lector de Animal y el repositorio sanitario dentro de la misma transacción y bloqueo por propietario. Ver [reglas, contratos y verificación](docs/HEALTH_MODULE.md). La verificación PostgreSQL sigue pendiente. La migración sanitaria preparada elimina los registros antiguos de Salud conservando tombstones técnicos, según el reinicio acordado del módulo. Las nuevas operaciones y comprobaciones de fechas de Animal requieren aplicar ese schema.
 
 ## Preparación y ejecución
 
@@ -43,23 +45,32 @@ Docker utiliza el contexto del monorepo: `docker build -f apps/api/Dockerfile .`
 
 ## Rutas montadas actualmente
 
-| Método             | Ruta                        | Uso                                                     |
-| ------------------ | --------------------------- | ------------------------------------------------------- |
-| GET                | `/`                         | Mensaje del servidor                                    |
-| GET                | `/api-docs`                 | Swagger UI                                              |
-| GET / POST         | `/api/species`              | Listar / crear especies                                 |
-| GET / PUT / DELETE | `/api/species/:id`          | Consultar / actualizar / eliminar una especie           |
-| POST               | `/api/auth/register`        | Crear cuenta y sesión (201)                             |
-| POST               | `/api/auth/login`           | Crear sesión independiente (200)                        |
-| POST               | `/api/auth/refresh`         | Rotar refresh y devolver nuevos tokens y usuario (200)  |
-| POST               | `/api/auth/logout`          | Eliminar el refresh indicado, idempotente (204)         |
-| POST               | `/api/auth/change-password` | Verificar contraseña actual y cambiarla (204, Bearer)   |
-| GET                | `/api/users/me`             | Consultar únicamente mi cuenta (Bearer)                 |
-| GET / POST         | `/api/animals`              | Listar con filtros y paginación / registrar animal      |
-| GET / PUT / DELETE | `/api/animals/:id`          | Consultar con padres / actualizar / borrado restringido |
-| GET                | `/api/animals/:id/children` | Listar hijos directos paginados, de todos los estados   |
+| Método             | Ruta                                   | Uso                                                       |
+| ------------------ | -------------------------------------- | --------------------------------------------------------- |
+| GET                | `/`                                    | Mensaje del servidor                                      |
+| GET                | `/api-docs`                            | Swagger UI                                                |
+| GET / POST         | `/api/species`                         | Listar / crear especies                                   |
+| GET / PUT / DELETE | `/api/species/:id`                     | Consultar / actualizar / eliminar una especie             |
+| POST               | `/api/auth/register`                   | Crear cuenta y sesión (201)                               |
+| POST               | `/api/auth/login`                      | Crear sesión independiente (200)                          |
+| POST               | `/api/auth/refresh`                    | Rotar refresh y devolver nuevos tokens y usuario (200)    |
+| POST               | `/api/auth/logout`                     | Eliminar el refresh indicado, idempotente (204)           |
+| POST               | `/api/auth/change-password`            | Verificar contraseña actual y cambiarla (204, Bearer)     |
+| GET                | `/api/users/me`                        | Consultar únicamente mi cuenta (Bearer)                   |
+| GET / POST         | `/api/animals`                         | Listar con filtros y paginación / registrar animal        |
+| GET / PUT / DELETE | `/api/animals/:id`                     | Consultar con padres / actualizar / borrado restringido   |
+| GET                | `/api/animals/:id/children`            | Listar hijos directos paginados, de todos los estados     |
+| GET / POST         | `/api/sanity`                          | Historial sanitario paginado / crear intervención         |
+| GET                | `/api/sanity/upcoming`                 | Agenda de animales activos, incluidas tareas vencidas     |
+| GET / PUT / DELETE | `/api/sanity/:healthRecordId`          | Consultar / corregir parcialmente / eliminar intervención |
+| POST               | `/api/sanity/:healthRecordId/complete` | Completar una intervención programada                     |
+| POST               | `/api/sanity/:healthRecordId/cancel`   | Cancelar una intervención programada                      |
 
-Todas las rutas de Species y Animal requieren `Authorization: Bearer <token>` y operan sobre el usuario autenticado. Los demás módulos de negocio, sync y health checks están desactivados en el agregador durante esta etapa.
+Todas las rutas de Species, Animal y Salud requieren `Authorization: Bearer <token>` y operan sobre el usuario autenticado. Producción, Reproducción, Sync y health checks están desactivados en el agregador durante esta etapa.
+
+**Paginación de Animal y Salud:** `limit` indica cuántos elementos devolver (1–100, por defecto 50) y `offset` cuántos omitir (por defecto 0). Por ejemplo, `GET /api/animals?limit=20&offset=20` y `GET /api/sanity/upcoming?limit=20&offset=20` solicitan la segunda página de 20 elementos. `total` cuenta las coincidencias antes de paginar. Usar solo dígitos decimales y enviar cada parámetro una vez. Ver el [estándar para nuevos listados](MODULAR_ARCHITECTURE.md#paginación-compartida).
+
+Salud representa una intervención por animal con título obligatorio y estado `SCHEDULED`, `COMPLETED` o `CANCELLED`. Completar/cancelar son acciones explícitas; las fechas de negocio usan `YYYY-MM-DD`. El historial incluye todos los estados por defecto; la agenda incluye solo programadas de animales activos, desde todas las vencidas hasta hoy UTC + 30 días si no se indica un rango. Ambos listados usan `{ records, total }`, límite 50 por defecto y máximo 100.
 
 Animal: código manual obligatorio, crotal opcional, ambos normalizados a mayúsculas y únicos por cuenta. Nacimiento y baja usan `YYYY-MM-DD`; `isFounder` se calcula a partir de los padres. Venta/fallecimiento conservan genealogía e historial. El borrado es físico y solo se permite sin referencias. El listado muestra activos por defecto (`status=ALL` incluye todos), acepta `speciesId`, `sex`, `search`, `limit` (50 por defecto, máximo 100) y `offset`. Ver [contrato y migración de Animal](docs/ANIMAL_MODULE.md).
 
@@ -69,7 +80,9 @@ Se permiten varias sesiones por usuario. Cada refresh incluye un `jti` único; a
 
 La creación de cuenta y sesión usa una escritura anidada atómica. Login, rotación y cambio de contraseña usan transacciones con bloqueo de la fila del usuario y comparación del hash previamente verificado, sin mutar clientes compartidos. El trabajo de bcrypt se realiza antes de abrir la transacción.
 
-La fuente ejecutable de rutas es [createRoutes](src/presentation/routes/index.ts). Swagger conserva registros anteriores y no representa necesariamente lo que está montado; Species todavía no tiene registro OpenAPI dedicado.
+Auth, creación y edición ignoran las propiedades JSON desconocidas. Por ejemplo, `PUT /api/species/:id` con `{ "name": "Alpaca", "extra": true }` actualiza el nombre; `{ "extra": true }` devuelve `400 VALIDATION_ERROR` porque no contiene campos editables. Los filtros, la paginación y las acciones de completar y cancelar en Salud rechazan campos adicionales.
+
+Swagger UI en `/api-docs` publica las operaciones activas bajo `/api` de [createRoutes](src/presentation/routes/index.ts). Ver [cobertura y registro OpenAPI](OPENAPI_ARCHITECTURE.md).
 
 ## Verificación
 
@@ -90,6 +103,8 @@ User/Auth: `pnpm exec jest tests/unit/presentation/auth-account.test.ts tests/un
 Animal: `pnpm exec jest tests/unit/validation/animal-entity.test.ts tests/unit/presentation/animal.test.ts tests/unit/infrastructure/animal-persistence.test.ts --runInBand`. La suite `tests/integration/animal-persistence.test.ts` requiere `ANIMAL_TEST_DATABASE_URL` aislada, aplica todo el historial SQL en un schema único y lo elimina al terminar. Comprueba migración de filas antiguas, restricciones, rollback y concurrencia. Si se omite, no acredita esas garantías con PostgreSQL real.
 
 El typecheck general conserva fallos en código anterior, incluidos `modules/species`, módulos pendientes y las reglas antiguas de Animal todavía importadas por sync. También hay pruebas antiguas pendientes de adaptar a los contratos del core. Los resultados históricos no representan el estado actual de toda la migración.
+
+Salud: `pnpm exec jest tests/unit/presentation/health.test.ts --runInBand` verifica HTTP, composición y OpenAPI con repositorio en memoria. Las suites `tests/integration/health-schema.test.ts` y `tests/integration/health-persistence.test.ts` requieren `HEALTH_TEST_DATABASE_URL` aislada; siguen pendientes de ejecución real. Ver [todos los comandos y resultados](docs/HEALTH_MODULE.md#verificación).
 
 ## Limitación de solicitudes
 

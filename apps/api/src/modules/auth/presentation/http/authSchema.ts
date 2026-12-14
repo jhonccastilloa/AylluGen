@@ -14,7 +14,7 @@ export const changePasswordSchema = z.object({
   currentPassword: password,
   newPassword: password,
 });
-export const authResponseSchema = z.object({
+export const authResponseSchema = z.strictObject({
   accessToken: z.string(),
   refreshToken: z.string(),
   user: userResponseSchema,

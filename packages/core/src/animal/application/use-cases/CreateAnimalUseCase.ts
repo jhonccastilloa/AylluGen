@@ -2,8 +2,8 @@ import { AnimalEntity } from "../../domain/entities/AnimalEntity";
 import type {
   AnimalSex,
   AnimalStatus,
-} from "../../domain/entities/AnimalEntity";
-import type { IAnimalRepository } from "../../domain/ports/AnimalRepository";
+} from "../../domain/constants/AnimalConstants";
+import type { IAnimalUnitOfWork } from "../ports/AnimalUnitOfWork";
 import type { IIdGeneratorPort } from "../../../shared/ports/IdGeneratorPort";
 import { AnimalValidator } from "../services/AnimalValidator";
 
@@ -22,7 +22,7 @@ export interface ICreateAnimalInput {
 
 export class CreateAnimalUseCase {
   constructor(
-    private readonly animalRepository: IAnimalRepository,
+    private readonly animalUnitOfWork: IAnimalUnitOfWork,
     private readonly idGenerator: IIdGeneratorPort,
   ) {}
 
@@ -43,11 +43,11 @@ export class CreateAnimalUseCase {
       createdAt: now,
       updatedAt: now,
     });
-    return this.animalRepository.withOwnerTransaction(
+    return this.animalUnitOfWork.withOwnerTransaction(
       input.userId,
-      async (store) => {
-        await AnimalValidator.validateCreation(store, animal);
-        return store.create(animal);
+      async (stores) => {
+        await AnimalValidator.validateCreation(stores, animal);
+        return stores.animals.create(animal);
       },
     );
   }

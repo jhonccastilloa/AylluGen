@@ -8,19 +8,19 @@ Core: `packages/core/src/animal`. Adaptadores: `apps/api/src/modules/animal/infr
 
 ## Retirada del legacy
 
-La retirada de dependencias antiguas es parte obligatoria de cada migración. Las rutas de Salud, Producción, Reproducción y Sync están desactivadas, pero sus fuentes y pruebas todavía importan los siguientes archivos relativos a `apps/api/src/modules/animal/`:
+La retirada de dependencias antiguas es parte obligatoria de cada migración. Salud ya retiró sus imports legacy de Animal. Producción, Reproducción y Sync mantienen rutas desactivadas, pero sus fuentes y pruebas todavía importan los siguientes archivos relativos a `apps/api/src/modules/animal/`:
 
 | Archivo retenido                           | Consumidores pendientes                                                                         | Condición de retirada                                                                           |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `domain/entities/Animal.ts`                | Salud, Producción, Reproducción, sus pruebas y el esquema legacy de Animal                      | Eliminar al retirar el último consumidor de `Animal`, `Sex` y los DTO antiguos.                 |
-| `domain/repositories/IAnimalRepository.ts` | Servicios y pruebas de Salud, Producción y Reproducción                                         | Eliminar cuando los tres módulos utilicen sus contratos migrados.                               |
+| `domain/entities/Animal.ts`                | Producción, Reproducción, sus pruebas y el esquema legacy de Animal                             | Eliminar al retirar el último consumidor de `Animal`, `Sex` y los DTO antiguos.                 |
+| `domain/repositories/IAnimalRepository.ts` | Servicios y pruebas de Producción y Reproducción                                                | Eliminar cuando ambos módulos utilicen sus contratos migrados.                                  |
 | `domain/services/AnimalRules.ts`           | `sync/application/services/WatermelonService.ts`                                                | Eliminar al adaptar las validaciones de Sync al modelo nuevo.                                   |
 | `application/schemas/animal.schema.ts`     | Sync (`animalCreateSchema`), controladores de Producción y Reproducción (`animalIdParamSchema`) | Retirar cada export al desaparecer su último consumidor y borrar el archivo cuando quede vacío. |
 
 Seguimiento de retirada:
 
 - [x] Eliminar los esquemas legacy de actualización, consulta y respuesta, su esquema interno de relaciones y los alias de tipos sin consumidores.
-- [ ] Migrar Salud: retirar imports de la entidad y el repositorio antiguos en fuentes y pruebas.
+- [x] Migrar Salud: retirar imports de la entidad y el repositorio antiguos en fuentes y pruebas.
 - [ ] Migrar Producción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos en fuentes y pruebas.
 - [ ] Migrar Reproducción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos, incluido el motor genético y sus pruebas.
 - [ ] Migrar Sync: retirar imports del esquema de creación y las reglas parentales antiguas.
@@ -56,12 +56,15 @@ No se añaden nombre, raza, notas ni procedencia. Peso, Salud y Producción pert
 - Padres distintos entre sí y del animal; prohibidos ciclos de cualquier longitud.
 - Si se conocen las fechas, todo progenitor nace estrictamente antes que su cría.
 - Cambiar nacimiento también valida los hijos existentes, de cualquier estado.
+- Corregir nacimiento o salida revalida el historial sanitario: ninguna fecha programada/realizada puede preceder al nacimiento conocido y ninguna realizada puede superar la salida conocida. Se permite igualdad; una fecha programada puede ser posterior a la salida. Las comprobaciones incluyen registros sanitarios cancelados.
 - Se permite añadir, corregir y quitar padres. Una relación omitida conserva su valor; `null` la quita.
 - Fundador significa que no hay padres registrados; no prueba ausencia real de parentesco ni implica coeficiente genético cero.
 - Vendidos y fallecidos siguen siendo consultables y pueden ser padres de crías históricas.
 - Especie y sexo solo pueden cambiar sin hijos ni referencias de Salud, Producción o Reproducción; además se revalidan los padres propios.
 
-El servicio de aplicación `application/services/AnimalValidator.ts` expone los métodos estáticos `validateCreation(store, animal)` y `validateUpdate(store, previousAnimal, nextAnimal)`. Ambos reutilizan un método privado estático para especie, unicidad y compatibilidad parental; las reglas puras entre entidades permanecen en `domain/services/AnimalRules.ts`. Cada caso de uso pasa el store de su transacción a `AnimalValidator`, sin crear instancias ni guardar el store en propiedades estáticas. La creación usa un UUID nuevo generado por el servidor, por lo que no consulta hijos existentes ni ascendencia hacia ese ID. La actualización comprueba ciclos cuando cambia un progenitor, fechas de hijos cuando cambia el nacimiento a una fecha conocida y referencias cuando cambia especie o sexo. Los casos de uso mantienen la transacción, la construcción de la entidad y la persistencia.
+`application/services/AnimalValidator.ts` expone `validateCreation(stores, animal)` y `validateUpdate(stores, previousAnimal, nextAnimal)`. Ambos métodos estáticos reciben el contexto de la transacción y comparten las comprobaciones de especie, unicidad y compatibilidad parental. Las reglas puras permanecen en `domain/services/AnimalRules.ts`. La creación usa un UUID nuevo generado por el servidor, por lo que no consulta hijos existentes ni ascendencia hacia ese ID. La actualización comprueba ciclos cuando cambia un progenitor, fechas de hijos cuando cambia el nacimiento a una fecha conocida y referencias cuando cambia especie o sexo.
+
+`AnimalValidator.validateUpdate` consulta `stores.health.hasDateConflict` cuando cambia nacimiento o salida. El lector busca conflictos en Salud usando el mismo cliente transaccional y devuelve un booleano; el core rechaza la corrección con `ANIMAL_INVALID_DATES`. Esta comprobación requiere el nuevo esquema de Salud de `20261114000000_health_lifecycle`. Ver [Salud](HEALTH_MODULE.md) para el estado de su implementación y verificación.
 
 ## Estado y eliminación
 
@@ -90,7 +93,9 @@ El listado admite `speciesId`, `sex`, `status`, `search`, `limit` y `offset`. Es
 
 Hijos admite únicamente `limit` y `offset`, incluye todos los estados y no devuelve generaciones recursivas. No hay rutas separadas de machos, hembras, fundadores o pedigrí multinivel.
 
-Los cuerpos rechazan campos desconocidos. Un `PUT` vacío es inválido. Campos omitidos conservan su valor; `null` solo limpia opcionales. Ejemplo de creación:
+Ambas rutas siguen la [paginación compartida](../MODULAR_ARCHITECTURE.md#paginación-compartida). Por ejemplo, `GET /api/animals?limit=10&offset=0` devuelve hasta diez animales. `?offset=`, `?limit=0x10`, `?limit=1e2` y `?limit=1&limit=2` devuelven `400 VALIDATION_ERROR`. Una paginación inválida al invocar directamente el core produce `ANIMAL_INVALID`.
+
+Los cuerpos de creación y edición descartan campos desconocidos, incluidos `userId`, `id` e `isFounder`. Un `PUT` sin campos editables es inválido. Los campos omitidos conservan su valor; `null` solo limpia opcionales. Ejemplo de creación:
 
 ```json
 {
@@ -107,7 +112,15 @@ Errores de dominio: `ANIMAL_INVALID`, `ANIMAL_INVALID_DATES`, `ANIMAL_INVALID_PA
 
 ## Atomicidad y migración
 
-Crear, actualizar y eliminar ejecutan lecturas, validación y escritura en `withOwnerTransaction`. El adaptador usa Read Committed y bloquea la fila del propietario en `sync_clocks` antes de leer. El store transaccional es local a esa operación; no muta clientes compartidos. Esto permite comprobar ciclos, fechas y unicidad sobre el estado que se guarda y evita perder cambios en campos omitidos entre escrituras simultáneas del módulo.
+Crear, actualizar y eliminar reciben `IAnimalUnitOfWork`. El archivo `application/ports/AnimalUnitOfWork.ts` define la unidad de trabajo y su contexto `IAnimalTransaction`, que reúne tres contratos:
+
+- `animals: IAnimalRepository`: persistencia, genealogía, unicidad y consulta de referencias entrantes con `hasReferences`.
+- `species: ISpecieReader`: `exists(userId, speciesId)` comprueba la especie propia seleccionando solo su ID.
+- `health: IHealthHistoryReader`: `hasDateConflict` contrasta los límites propuestos con el historial sanitario.
+
+Animal importa los lectores desde `species/domain/ports/SpecieReader.ts` y `health/domain/ports/HealthHistoryReader.ts`. `AnimalPrismaUnitOfWork` construye `AnimalPrismaRepository`, `SpeciePrismaReader` y `HealthHistoryPrismaReader` con el mismo cliente local. Las consultas de detalle, listado e hijos reciben directamente el repositorio raíz.
+
+Animal y Salud comparten `withPrismaOwnerTransaction` en `infrastructure/database/ownerTransaction.ts`. Abre la transacción Read Committed, bloquea la fila del propietario en `sync_clocks` antes de cualquier lectura de negocio y aborta sin ejecutar el callback si falta la fila. Un fallo del callback revierte la operación. `HealthPrismaUnitOfWork` reutiliza `AnimalPrismaRepository` a través de `IAnimalReader`. Las carreras entre escrituras sanitarias y cambios de nacimiento/salida o eliminación de Animal se cubren en la suite opt-in `tests/integration/health-persistence.test.ts`, todavía pendiente de ejecución PostgreSQL.
 
 La migración `20261110000000_animal_lifecycle`:
 
@@ -128,8 +141,8 @@ Tras `pnpm build:shared`, desde `apps/api`:
 ```sh
 pnpm prisma:generate
 pnpm exec prisma validate
-pnpm exec jest tests/unit/validation/animal-entity.test.ts tests/unit/presentation/animal.test.ts tests/unit/infrastructure/animal-persistence.test.ts --runInBand
-pnpm exec jest tests/integration/animal-persistence.test.ts --runInBand
+pnpm exec jest tests/unit/validation/animal-entity.test.ts tests/unit/presentation/animal.test.ts tests/unit/application/animal-health-dates.test.ts tests/unit/infrastructure/animal-persistence.test.ts tests/unit/infrastructure/health-unit-of-work.test.ts --runInBand
+pnpm exec jest tests/integration/animal-persistence.test.ts tests/integration/health-persistence.test.ts --runInBand
 pnpm lint
 ```
 

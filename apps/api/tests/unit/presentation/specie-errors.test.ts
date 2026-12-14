@@ -119,12 +119,13 @@ describe("Species HTTP error flow", () => {
   let server: Server;
   let baseUrl: string;
   let token: string;
+  const generatedId = "550e8400-e29b-41d4-a716-446655440000";
   const repository: jest.Mocked<ISpecieRepository> = {
     list: jest.fn(),
     findById: jest.fn(),
     findByName: jest.fn(),
     hasAnimals: jest.fn(),
-    insert: jest.fn(),
+    create: jest.fn(),
     update: jest.fn(),
     delete: jest.fn(),
   };
@@ -132,7 +133,7 @@ describe("Species HTTP error flow", () => {
   beforeAll(async () => {
     const controller = new SpecieController({
       createSpecieUseCase: new CreateSpecieUseCase(repository, {
-        generate: () => "test-id",
+        generate: () => generatedId,
       }),
       getSpecieUseCase: new GetSpecieUseCase(repository),
       listSpecieUseCase: new ListSpecieUseCase(repository),
@@ -274,6 +275,57 @@ describe("Species HTTP error flow", () => {
     },
   );
 
+  test("ignores extra fields and takes identity from the token and URL", async () => {
+    const extra = { id: "other-id", userId: "other" };
+    repository.create.mockImplementationOnce(async (specie) => specie);
+    const created = await post(JSON.stringify({ name: "Alpaca", ...extra }));
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({
+      id: generatedId,
+      name: "Alpaca",
+      description: null,
+    });
+    const previous = repository.create.mock.calls[0][0];
+    expect(previous.userId).toBe("owner");
+    repository.findById.mockResolvedValueOnce(previous);
+    repository.update.mockImplementationOnce(async (specie) => specie);
+    const updated = await fetch(`${baseUrl}/${generatedId}`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ ...extra, description: "Fibra" }),
+    });
+    expect(updated.status).toBe(200);
+    expect(repository.findById).toHaveBeenCalledWith("owner", generatedId);
+    expect(repository.update.mock.calls[0][0]).toMatchObject({
+      id: generatedId,
+      userId: "owner",
+      description: "Fibra",
+    });
+  });
+
+  test("rejects partial updates with no editable fields before accessing the repository", async () => {
+    const id = "550e8400-e29b-41d4-a716-446655440000";
+    for (const body of [{}, { id }, { userId: "other", extra: true }]) {
+      const response = await fetch(`${baseUrl}/${id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+    expect(repository.findById).not.toHaveBeenCalled();
+    expect(repository.findByName).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
   test("maps Zod and domain validation separately", async () => {
     const malformed = await post(JSON.stringify({ name: 42 }));
     expect(malformed.status).toBe(400);
@@ -294,7 +346,7 @@ describe("Species HTTP error flow", () => {
       }),
     );
     expect(await invalid.json()).toMatchObject({ code: "SPECIE_INVALID" });
-    expect(repository.insert).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
     expect(logger.error).not.toHaveBeenCalled();
   });
 
@@ -339,7 +391,7 @@ describe("Species HTTP error flow", () => {
     const oversized = await post(JSON.stringify({ name: "a".repeat(2000) }));
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
-    expect(repository.insert).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -351,7 +403,7 @@ describe("Species HTTP error flow", () => {
     "handles Prisma %s globally without exposing technical details",
     async (code, status, publicCode) => {
       repository.findByName.mockResolvedValueOnce(null);
-      repository.insert.mockRejectedValueOnce(
+      repository.create.mockRejectedValueOnce(
         new Prisma.PrismaClientKnownRequestError("private database values", {
           code: String(code),
           clientVersion: "7.10.0",

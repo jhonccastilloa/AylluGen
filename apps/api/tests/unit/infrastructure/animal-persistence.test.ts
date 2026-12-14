@@ -1,5 +1,8 @@
 import type { PrismaClient } from "../../../src/infrastructure/database/prisma/generated/client";
 import { AnimalPrismaRepository } from "../../../src/modules/animal/infrastructure/persistence/AnimalPrismaRepository";
+import { AnimalPrismaUnitOfWork } from "../../../src/infrastructure/database/AnimalPrismaUnitOfWork";
+import { HealthHistoryPrismaReader } from "../../../src/modules/health/infrastructure/persistence/HealthHistoryPrismaReader";
+import { UpdateAnimalUseCase } from "@ayllugen/core/animal/application/use-cases/UpdateAnimalUseCase";
 import { AnimalEntity } from "@ayllugen/core/animal/domain/entities/AnimalEntity";
 
 describe("Animal persistence boundaries", () => {
@@ -21,7 +24,7 @@ describe("Animal persistence boundaries", () => {
     clientUpdatedAt: new Date(),
   };
 
-  test("locks before reading and uses a separate scoped store without mutating the shared client", async () => {
+  test("locks before reading and runs all validation and update queries on the same local client", async () => {
     const events: string[] = [];
     const transaction = {
       $queryRaw: jest.fn(async () => {
@@ -29,9 +32,25 @@ describe("Animal persistence boundaries", () => {
         return [{ userId: "owner" }];
       }),
       animal: {
+        findFirst: jest.fn(async ({ where }) => {
+          events.push("animal");
+          return where.id || where.code ? row : null;
+        }),
+        update: jest.fn(async ({ data }) => {
+          events.push("update");
+          return { ...row, ...data };
+        }),
+      },
+      species: {
         findFirst: jest.fn(async () => {
-          events.push("read");
-          return row;
+          events.push("species");
+          return { id: "species" };
+        }),
+      },
+      healthRecord: {
+        findFirst: jest.fn(async () => {
+          events.push("health");
+          return null;
         }),
       },
     };
@@ -40,12 +59,33 @@ describe("Animal persistence boundaries", () => {
       $transaction: jest.fn(async (operation) => operation(transaction)),
       animal: { findFirst: rootRead },
     };
-    const repo = new AnimalPrismaRepository(client as unknown as PrismaClient);
-    await repo.withOwnerTransaction("owner", async (store) => {
-      const animal = await store.findById("owner", "animal");
-      expect(animal?.birthDate).toBe("2020-02-29");
+    const db = client as unknown as PrismaClient;
+    const repo = new AnimalPrismaRepository(db);
+    const update = new UpdateAnimalUseCase(new AnimalPrismaUnitOfWork(db));
+    const animal = await update.execute({
+      userId: "owner",
+      id: "animal",
+      status: "SOLD",
+      exitDate: "2021-01-01",
     });
-    expect(events).toEqual(["lock", "read"]);
+    expect(animal.birthDate).toBe("2020-02-29");
+    expect(animal.exitDate).toBe("2021-01-01");
+    expect(events[0]).toBe("lock");
+    expect(events.at(-1)).toBe("update");
+    expect(client.$transaction).toHaveBeenCalledTimes(1);
+    expect(client.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: "ReadCommitted",
+    });
+    expect(transaction.$queryRaw.mock.calls[0].slice(1)).toEqual(["owner"]);
+    expect(transaction.species.findFirst).toHaveBeenCalledWith({
+      where: { userId: "owner", id: "species" },
+      select: { id: true },
+    });
+    expect(transaction.healthRecord.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: "owner", animalId: "animal" }),
+      }),
+    );
     expect(rootRead).not.toHaveBeenCalled();
     await repo.findById("other", "animal");
     expect(rootRead).toHaveBeenCalledWith({
@@ -123,5 +163,56 @@ describe("Animal persistence boundaries", () => {
     expect(remove).toHaveBeenCalledWith({
       where: { id: "animal", userId: "owner" },
     });
+  });
+
+  test("checks health dates with strict comparisons, ownership and no status filter", async () => {
+    const findFirst = jest.fn().mockResolvedValue({ id: "health" });
+    const reader = new HealthHistoryPrismaReader({
+      healthRecord: { findFirst },
+    } as unknown as PrismaClient);
+    expect(
+      await reader.hasDateConflict(
+        "owner",
+        "animal",
+        "2020-01-01",
+        "2021-01-01",
+      ),
+    ).toBe(true);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: "owner",
+        animalId: "animal",
+        OR: [
+          { scheduledDate: { lt: new Date("2020-01-01T00:00:00Z") } },
+          { performedDate: { lt: new Date("2020-01-01T00:00:00Z") } },
+          { performedDate: { gt: new Date("2021-01-01T00:00:00Z") } },
+        ],
+      },
+      select: { id: true },
+    });
+    findFirst.mockClear().mockResolvedValue(null);
+    expect(await reader.hasDateConflict("owner", "animal", null, null)).toBe(
+      false,
+    );
+    expect(findFirst).not.toHaveBeenCalled();
+    expect(
+      await reader.hasDateConflict("owner", "animal", null, "2021-01-01"),
+    ).toBe(false);
+    expect(findFirst.mock.calls[0][0].where.OR).toEqual([
+      { performedDate: { gt: new Date("2021-01-01T00:00:00Z") } },
+    ]);
+  });
+
+  test("does not proceed when the owner lock row is missing", async () => {
+    const operation = jest.fn();
+    const unitOfWork = new AnimalPrismaUnitOfWork({
+      $transaction: jest.fn(async (callback) =>
+        callback({ $queryRaw: jest.fn().mockResolvedValue([]) }),
+      ),
+    } as unknown as PrismaClient);
+    await expect(
+      unitOfWork.withOwnerTransaction("owner", operation),
+    ).rejects.toThrow("Owner transaction lock is unavailable.");
+    expect(operation).not.toHaveBeenCalled();
   });
 });

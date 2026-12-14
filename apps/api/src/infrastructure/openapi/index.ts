@@ -6,10 +6,8 @@ import {
 import { registerAuthRoutes } from "./features/auth.openapi";
 import { registerUsersRoutes } from "./features/users.openapi";
 import { registerAnimalsRoutes } from "./features/animals.openapi";
-import { registerBreedingsRoutes } from "./features/breedings.openapi";
+import { registerSpeciesRoutes } from "./features/species.openapi";
 import { registerHealthRoutes } from "./features/health.openapi";
-import { registerProductionRoutes } from "./features/production.openapi";
-import { registerSyncRoutes } from "./features/sync.openapi";
 import { config } from "@shared/constants/config";
 
 export function generateOpenApiSpec() {
@@ -28,10 +26,8 @@ export function generateOpenApiSpec() {
   registerAuthRoutes(registry);
   registerUsersRoutes(registry, bearerAuth);
   registerAnimalsRoutes(registry, bearerAuth);
-  registerBreedingsRoutes(registry, bearerAuth);
   registerHealthRoutes(registry, bearerAuth);
-  registerProductionRoutes(registry, bearerAuth);
-  registerSyncRoutes(registry, bearerAuth);
+  registerSpeciesRoutes(registry, bearerAuth);
 
   const generator = new OpenApiGeneratorV3(registry.definitions);
 
@@ -41,7 +37,7 @@ export function generateOpenApiSpec() {
       title: "Ayllu Gen API",
       version: "1.0.0",
       description:
-        "Backend API with Clean Architecture, TypeScript, Express, Prisma, Swagger, Zod",
+        "Auth, creación y edición descartan campos JSON desconocidos. Las ediciones requieren al menos un campo editable. Los filtros, la paginación y las acciones de completar y cancelar en Salud rechazan campos desconocidos.",
     },
     servers: [
       {

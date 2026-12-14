@@ -29,6 +29,6 @@ export class CreateSpecieUseCase {
         "Ya existe una especie con ese nombre.",
       );
     }
-    return this.specieRepository.insert(specie);
+    return this.specieRepository.create(specie);
   }
 }

@@ -5,6 +5,7 @@ import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/infrastructure/database/prisma/generated/client";
 import { AnimalPrismaRepository } from "../../src/modules/animal/infrastructure/persistence/AnimalPrismaRepository";
+import { AnimalPrismaUnitOfWork } from "../../src/infrastructure/database/AnimalPrismaUnitOfWork";
 import {
   CreateAnimalUseCase,
   UpdateAnimalUseCase,
@@ -22,6 +23,7 @@ integration(
     let pool: Pool;
     let db: PrismaClient;
     let repo: AnimalPrismaRepository;
+    let unitOfWork: AnimalPrismaUnitOfWork;
     let create: CreateAnimalUseCase;
     let update: UpdateAnimalUseCase;
     let remove: DeleteAnimalUseCase;
@@ -77,9 +79,10 @@ integration(
       }
       db = new PrismaClient({ adapter: new PrismaPg(options, { schema }) });
       repo = new AnimalPrismaRepository(db);
-      create = new CreateAnimalUseCase(repo, { generate: randomUUID });
-      update = new UpdateAnimalUseCase(repo);
-      remove = new DeleteAnimalUseCase(repo);
+      unitOfWork = new AnimalPrismaUnitOfWork(db);
+      create = new CreateAnimalUseCase(unitOfWork, { generate: randomUUID });
+      update = new UpdateAnimalUseCase(unitOfWork);
+      remove = new DeleteAnimalUseCase(unitOfWork);
     }, 60000);
 
     afterAll(async () => {
@@ -225,7 +228,9 @@ integration(
               userId: owner.userId,
               animalId: target.id,
               type: "CHECKUP",
-              date: new Date(),
+              title: "Revisión general",
+              status: "COMPLETED",
+              performedDate: new Date("2020-01-01T00:00:00.000Z"),
             },
           });
         } else if (kind === "production") {
@@ -302,8 +307,8 @@ integration(
       const owner = await account();
       const target = await animal(owner, { code: "FREE" });
       await expect(
-        repo.withOwnerTransaction(owner.userId, async (store) => {
-          await store.delete(owner.userId, target.id);
+        unitOfWork.withOwnerTransaction(owner.userId, async ({ animals }) => {
+          await animals.delete(owner.userId, target.id);
           throw new Error("rollback");
         }),
       ).rejects.toThrow("rollback");

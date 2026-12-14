@@ -15,6 +15,7 @@ import {
 } from "@ayllugen/core/auth/application/use-cases/index";
 import { GetMyAccountUseCase } from "@ayllugen/core/user/application/use-cases/index";
 import { AuthController } from "../../../src/modules/auth/presentation/http/AuthController";
+import { authResponseSchema } from "../../../src/modules/auth/presentation/http/authSchema";
 import { UserController } from "../../../src/modules/user/presentation/http/UserController";
 import { createAuthRouter } from "../../../src/modules/auth/presentation/http/AuthRouter";
 import { createUserRouter } from "../../../src/modules/user/presentation/http/UserRouter";
@@ -130,11 +131,7 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
   const register = async (dni = "12345678") => {
     const response = await post("register", { dni, password });
     expect(response.status).toBe(201);
-    return response.json() as Promise<{
-      accessToken: string;
-      refreshToken: string;
-      user: { id: string; dni: string };
-    }>;
+    return authResponseSchema.parse(await response.json());
   };
 
   test("registers and reads only my account, with no password or hash in responses", async () => {
@@ -159,6 +156,52 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
     expect((await post("register", { dni: "12345678", password })).status).toBe(
       409,
     );
+  });
+
+  test("ignores extra auth fields and changes the authenticated account only", async () => {
+    const session = await register();
+    const extra = { userId: session.user.id, role: "admin" };
+    const created = await post("register", {
+      dni: "87654321",
+      password,
+      ...extra,
+    });
+    expect(created.status).toBe(201);
+    const other = authResponseSchema.parse(await created.json());
+    expect(other.user.id).not.toBe(session.user.id);
+    const login = await post("login", {
+      dni: other.user.dni,
+      password,
+      ...extra,
+    });
+    expect(login.status).toBe(200);
+    expect(authResponseSchema.parse(await login.json()).user.id).toBe(
+      other.user.id,
+    );
+    const refresh = await post("refresh", {
+      refreshToken: other.refreshToken,
+      ...extra,
+    });
+    expect(refresh.status).toBe(200);
+    const rotated = authResponseSchema.parse(await refresh.json());
+    expect(rotated.user.id).toBe(other.user.id);
+    expect(
+      (await post("logout", { refreshToken: rotated.refreshToken, ...extra }))
+        .status,
+    ).toBe(204);
+    expect(sessions.has(rotated.refreshToken)).toBe(false);
+    const changed = await post(
+      "change-password",
+      {
+        currentPassword: password,
+        newPassword: "NewPassword123!",
+        ...extra,
+      },
+      other.accessToken,
+    );
+    expect(changed.status).toBe(204);
+    expect(sessions.has(session.refreshToken)).toBe(true);
+    expect(sessions.size).toBe(1);
   });
 
   test("supports multiple sessions, rotates tokens once and logs out idempotently", async () => {

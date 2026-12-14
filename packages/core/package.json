@@ -3,9 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "exports": {
+    "./health/*": {
+      "types": "./dist/health/*.d.ts",
+      "default": "./dist/health/*.js"
+    },
     "./animal/*": {
       "types": "./dist/animal/*.d.ts",
       "default": "./dist/animal/*.js"
+    },
+    "./shared/pagination/Pagination": {
+      "types": "./dist/shared/pagination/Pagination.d.ts",
+      "default": "./dist/shared/pagination/Pagination.js"
     },
     "./shared/ports/IdGeneratorPort": {
       "types": "./dist/shared/ports/IdGeneratorPort.d.ts",
@@ -30,8 +38,14 @@
   },
   "typesVersions": {
     "*": {
+      "health/*": [
+        "dist/health/*"
+      ],
       "animal/*": [
         "dist/animal/*"
+      ],
+      "shared/pagination/Pagination": [
+        "dist/shared/pagination/Pagination.d.ts"
       ],
       "shared/ports/IdGeneratorPort": [
         "dist/shared/ports/IdGeneratorPort"

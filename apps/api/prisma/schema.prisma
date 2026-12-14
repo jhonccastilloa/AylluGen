@@ -119,25 +119,28 @@ model Breeding {
 }
 
 model HealthRecord {
-  id              String     @id @default(uuid())
-  animalId        String
-  animal          Animal     @relation(fields: [animalId], references: [id], onDelete: Restrict)
-  type            HealthType
-  date            DateTime
-  notes           String?
-  nextDueDate     DateTime?
-  completed       Boolean    @default(true)
-  userId          String
-  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clientCreatedAt DateTime   @default(now())
-  clientUpdatedAt DateTime   @default(now())
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  id                 String       @id @default(uuid())
+  animalId           String
+  animal             Animal       @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  type               HealthType
+  title              String       @db.VarChar(150)
+  status             HealthStatus
+  scheduledDate      DateTime?    @db.Date
+  performedDate      DateTime?    @db.Date
+  notes              String?      @db.VarChar(2000)
+  cancellationReason String?      @db.VarChar(500)
+  userId             String
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientCreatedAt    DateTime     @default(now())
+  clientUpdatedAt    DateTime     @default(now())
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
 
-  @@index([userId])
+  @@index([userId, createdAt(sort: Desc), id])
+  @@index([userId, animalId, createdAt(sort: Desc), id])
+  @@index([userId, status, scheduledDate, id])
+  @@index([userId, performedDate, id])
   @@index([animalId])
-  @@index([type])
-  @@index([date])
   @@map("health_records")
 }
 
@@ -225,6 +228,12 @@ enum HealthType {
   SHEARING
   CHECKUP
   TREATMENT
+}
+
+enum HealthStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
 }
 
 enum ProductionType {

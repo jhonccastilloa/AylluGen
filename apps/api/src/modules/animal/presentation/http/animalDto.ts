@@ -1,7 +1,7 @@
 import type {
   AnimalSex,
   AnimalStatus,
-} from "@ayllugen/core/animal/domain/entities/AnimalEntity";
+} from "@ayllugen/core/animal/domain/constants/AnimalConstants";
 
 export interface IAnimalResponseDto {
   id: string;

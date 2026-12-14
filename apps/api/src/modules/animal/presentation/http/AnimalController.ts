@@ -12,6 +12,7 @@ import {
   noContent,
 } from "../../../../presentation/http/HttpResult";
 import type { HttpResult } from "../../../../presentation/http/HttpResult";
+import { paginationSchema } from "../../../../presentation/http/paginationSchema";
 import type {
   IAnimalResponseDto,
   IAnimalDetailResponseDto,
@@ -21,7 +22,6 @@ import { AnimalDtoMapper } from "./AnimalDtoMapper";
 import {
   animalIdSchema,
   animalQuerySchema,
-  animalPaginationSchema,
   createAnimalSchema,
   updateAnimalSchema,
 } from "./animalSchema";
@@ -95,7 +95,7 @@ export class AnimalController {
     query: unknown,
   ): Promise<HttpResult<IAnimalPageResponseDto>> {
     const animalId = animalIdSchema.parse(id);
-    const input = animalPaginationSchema.parse(query);
+    const input = paginationSchema.parse(query);
     const result = await this.useCases.listAnimalChildrenUseCase.execute({
       ...input,
       userId,

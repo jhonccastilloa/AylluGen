@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
+import { paginationSchema } from "../../../presentation/http/paginationSchema";
 import {
   createAnimalSchema,
   updateAnimalSchema,
   animalQuerySchema,
-  animalPaginationSchema,
   animalResponseSchema,
   animalDetailResponseSchema,
   animalPageResponseSchema,
@@ -54,7 +54,7 @@ export function registerAnimalsRoutes(
     security,
     summary: "Listar animales",
     description:
-      "Activos por defecto; status=ALL incluye bajas. Búsqueda literal por código/crotal. Orden por código e ID. Límite 50 por defecto, máximo 100.",
+      "Activos por defecto; status=ALL incluye bajas. Búsqueda literal por código/crotal. Orden por código e ID. limit y offset solo admiten dígitos decimales, sin repetir parámetros.",
     request: { query: animalQuerySchema },
     responses: {
       ...errors,
@@ -87,8 +87,8 @@ export function registerAnimalsRoutes(
     security,
     summary: "Listar hijos directos",
     description:
-      "Incluye todos los estados; listado paginado, no árbol recursivo.",
-    request: { params, query: animalPaginationSchema },
+      "Incluye todos los estados; listado paginado, no árbol recursivo. Solo admite limit y offset con dígitos decimales, sin repetir parámetros.",
+    request: { params, query: paginationSchema },
     responses: {
       ...errors,
       200: {
@@ -104,7 +104,7 @@ export function registerAnimalsRoutes(
     security,
     summary: "Actualizar parcialmente un animal",
     description:
-      "Omitido conserva; null limpia campos opcionales. Especie/sexo solo cambian sin hijos ni historial. Volver a ACTIVE limpia la fecha de baja omitida. No admite isFounder, propietario ni timestamps de cliente.",
+      "Enviar al menos un campo editable. Omitido conserva; null limpia campos opcionales. Especie/sexo solo cambian sin hijos ni historial. Volver a ACTIVE limpia la fecha de baja omitida. Se ignoran isFounder, propietario y timestamps de cliente.",
     request: {
       params,
       body: {

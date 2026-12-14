@@ -2,9 +2,9 @@ import { AnimalEntity } from "../../domain/entities/AnimalEntity";
 import type {
   AnimalSex,
   AnimalStatus,
-} from "../../domain/entities/AnimalEntity";
+} from "../../domain/constants/AnimalConstants";
 import { AnimalError } from "../../domain/errors/AnimalError";
-import type { IAnimalRepository } from "../../domain/ports/AnimalRepository";
+import type { IAnimalUnitOfWork } from "../ports/AnimalUnitOfWork";
 import { AnimalValidator } from "../services/AnimalValidator";
 
 export interface IUpdateAnimalInput {
@@ -22,13 +22,13 @@ export interface IUpdateAnimalInput {
 }
 
 export class UpdateAnimalUseCase {
-  constructor(private readonly animalRepository: IAnimalRepository) {}
+  constructor(private readonly animalUnitOfWork: IAnimalUnitOfWork) {}
 
   async execute(input: IUpdateAnimalInput): Promise<AnimalEntity> {
-    return this.animalRepository.withOwnerTransaction(
+    return this.animalUnitOfWork.withOwnerTransaction(
       input.userId,
-      async (store) => {
-        const previous = await store.findById(input.userId, input.id);
+      async (stores) => {
+        const previous = await stores.animals.findById(input.userId, input.id);
         if (!previous)
           throw new AnimalError("ANIMAL_NOT_FOUND", "Animal no encontrado.");
         const status = input.status ?? previous.status;
@@ -57,8 +57,8 @@ export class UpdateAnimalUseCase {
           createdAt: previous.createdAt,
           updatedAt: new Date(),
         });
-        await AnimalValidator.validateUpdate(store, previous, animal);
-        return store.update(animal);
+        await AnimalValidator.validateUpdate(stores, previous, animal);
+        return stores.animals.update(animal);
       },
     );
   }

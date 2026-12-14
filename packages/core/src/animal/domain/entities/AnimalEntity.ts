@@ -1,7 +1,11 @@
+import { isCalendarDate } from "../../../shared/dates/isCalendarDate";
+import {
+  ANIMAL_IDENTIFIER_MAX_LENGTH,
+  ANIMAL_SEXES,
+  ANIMAL_STATUSES,
+} from "../constants/AnimalConstants";
+import type { AnimalSex, AnimalStatus } from "../constants/AnimalConstants";
 import { AnimalError } from "../errors/AnimalError";
-
-export type AnimalSex = "MALE" | "FEMALE";
-export type AnimalStatus = "ACTIVE" | "SOLD" | "DECEASED";
 
 export interface IAnimalProps {
   id: string;
@@ -52,10 +56,11 @@ export class AnimalEntity {
       !props.userId.trim() ||
       !props.speciesId.trim() ||
       !code ||
-      code.length > 50 ||
-      (crotal !== null && (!crotal || crotal.length > 50)) ||
-      !["MALE", "FEMALE"].includes(props.sex) ||
-      !["ACTIVE", "SOLD", "DECEASED"].includes(props.status) ||
+      code.length > ANIMAL_IDENTIFIER_MAX_LENGTH ||
+      (crotal !== null &&
+        (!crotal || crotal.length > ANIMAL_IDENTIFIER_MAX_LENGTH)) ||
+      !ANIMAL_SEXES.includes(props.sex) ||
+      !ANIMAL_STATUSES.includes(props.status) ||
       (props.fatherId !== null && !props.fatherId.trim()) ||
       (props.motherId !== null && !props.motherId.trim()) ||
       !(props.createdAt instanceof Date) ||
@@ -70,14 +75,7 @@ export class AnimalEntity {
 
     for (const date of [props.birthDate, props.exitDate]) {
       if (date === null) continue;
-      const parsed = new Date(`${date}T00:00:00.000Z`);
-      if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-        date < "0001-01-01" ||
-        !Number.isFinite(parsed.getTime()) ||
-        parsed.toISOString().slice(0, 10) !== date ||
-        date > today
-      ) {
+      if (!isCalendarDate(date) || date > today) {
         throw new AnimalError(
           "ANIMAL_INVALID_DATES",
           "Las fechas deben ser válidas y no futuras.",
