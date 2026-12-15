@@ -4,29 +4,7 @@
 
 Cada cuenta administra exclusivamente sus animales y especies. El propietario procede de la autenticación; no se acepta en el body. Las búsquedas de identificadores ajenos devuelven 404, igual que las inexistentes. Los progenitores deben estar registrados en la misma cuenta; no hay catálogo de antecesores externos ni fincas compartidas.
 
-Core: `packages/core/src/animal`. Adaptadores: `apps/api/src/modules/animal/infrastructure/persistence` y `presentation/http`. Composición explícita, sin Inversify. Los contratos legacy retenidos para módulos pendientes no forman parte de las rutas activas.
-
-## Retirada del legacy
-
-La retirada de dependencias antiguas es parte obligatoria de cada migración. Salud y Reproducción ya retiraron sus imports legacy de Animal. Producción y Sync mantienen rutas desactivadas, pero sus fuentes y pruebas todavía importan los siguientes archivos relativos a `apps/api/src/modules/animal/`:
-
-| Archivo retenido                           | Consumidores pendientes                                                        | Condición de retirada                                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `domain/entities/Animal.ts`                | Producción, sus pruebas y el esquema legacy de Animal                          | Eliminar al retirar el último consumidor de `Animal`, `Sex` y los DTO antiguos.                 |
-| `domain/repositories/IAnimalRepository.ts` | Servicio y pruebas de Producción                                               | Eliminar al retirar el último consumidor en Producción.                                         |
-| `domain/services/AnimalRules.ts`           | `sync/application/services/WatermelonService.ts`                               | Eliminar al adaptar las validaciones de Sync al modelo nuevo.                                   |
-| `application/schemas/animal.schema.ts`     | Sync (`animalCreateSchema`), controlador de Producción (`animalIdParamSchema`) | Retirar cada export al desaparecer su último consumidor y borrar el archivo cuando quede vacío. |
-
-Seguimiento de retirada:
-
-- [x] Eliminar los esquemas legacy de actualización, consulta y respuesta, su esquema interno de relaciones y los alias de tipos sin consumidores.
-- [x] Migrar Salud: retirar imports de la entidad y el repositorio antiguos en fuentes y pruebas.
-- [ ] Migrar Producción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos en fuentes y pruebas.
-- [x] Migrar Reproducción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos, incluido el motor genético y sus pruebas.
-- [ ] Migrar Sync: retirar imports del esquema de creación y las reglas parentales antiguas.
-- [ ] Completar la retirada: eliminar los archivos restantes y los directorios legacy vacíos de Animal.
-
-Al cerrar cada migración, buscar referencias en todo el repositorio, eliminar en ese mismo cambio las declaraciones o archivos que pierdan su último consumidor y actualizar esta lista. No añadir consumidores nuevos de estos contratos. El flujo activo usa exclusivamente el core y los adaptadores nuevos.
+El dominio, los puertos y los casos de uso residen en `packages/core/src/animal`. La API contiene únicamente adaptadores en `apps/api/src/modules/animal/infrastructure/persistence` y `presentation/http`, con composición explícita.
 
 ## Campos
 
@@ -48,7 +26,7 @@ Código y crotal se normalizan quitando espacios exteriores y pasando a mayúscu
 
 Las fechas de calendario se representan como strings en el core y como columnas PostgreSQL `DATE`. Se admiten años desde 0001; deben existir en el calendario y no ser futuras, usando el día UTC como referencia. No se almacena una edad calculada.
 
-No se añaden nombre, raza, notas ni procedencia. Peso, Salud y Producción pertenecen a sus módulos históricos. `userId`, `clientCreatedAt` y `clientUpdatedAt` no son campos HTTP públicos de Animal; estos últimos se conservan en persistencia por las dependencias técnicas existentes.
+La ficha no incluye nombre, raza, notas, procedencia ni peso. `userId`, `clientCreatedAt` y `clientUpdatedAt` son campos de persistencia y no se exponen por HTTP.
 
 ## Genealogía y correcciones
 
@@ -60,7 +38,7 @@ No se añaden nombre, raza, notas ni procedencia. Peso, Salud y Producción pert
 - Se permite añadir, corregir y quitar padres. Una relación omitida conserva su valor; `null` la quita. Si la cría está vinculada a un parto, `AnimalValidator` rechaza cambios de padres o nacimiento que contradigan el [ciclo reproductivo](BREEDING_MODULE.md) con `ANIMAL_IN_USE`. Las fechas incompatibles con el historial como reproductor producen `ANIMAL_INVALID_DATES`.
 - Fundador significa que no hay padres registrados; no prueba ausencia real de parentesco ni implica coeficiente genético cero.
 - Vendidos y fallecidos siguen siendo consultables y pueden ser padres de crías históricas.
-- Especie y sexo solo pueden cambiar sin hijos ni referencias de Salud, Producción o Reproducción; además se revalidan los padres propios.
+- Especie y sexo solo pueden cambiar sin hijos ni referencias entrantes; además se revalidan los padres propios.
 
 `application/services/AnimalValidator.ts` expone `validateCreation(stores, animal)` y `validateUpdate(stores, previousAnimal, nextAnimal)`. Ambos métodos estáticos reciben el contexto de la transacción y comparten las comprobaciones de especie, unicidad y compatibilidad parental. Las reglas puras permanecen en `domain/services/AnimalRules.ts`. La creación usa un UUID nuevo generado por el servidor, por lo que no consulta hijos existentes ni ascendencia hacia ese ID. La actualización comprueba ciclos cuando cambia un progenitor, fechas de hijos cuando cambia el nacimiento a una fecha conocida y referencias cuando cambia especie o sexo.
 
@@ -72,7 +50,7 @@ Venta y fallecimiento cambian `status`, conservando el registro y su historial. 
 
 Un animal activo siempre tiene `exitDate: null`. Al corregir su estado a `ACTIVE`, omitir `exitDate` limpia la fecha anterior; enviar expresamente una fecha no nula es inválido. En los demás cambios, un campo omitido conserva su valor: al corregir entre `SOLD` y `DECEASED` hay que enviar también la nueva fecha o `null` si la anterior no corresponde. Solo se conserva la situación actual, no un historial de transiciones.
 
-La eliminación es física, permitida únicamente sin hijos ni referencias desde Salud, Producción o Reproducción (macho, hembra y cría). Tener padres no impide eliminar una cría sin referencias entrantes. Se devuelve 204; repetir el borrado devuelve 404. No existe restauración ni `deletedAt` en Animal.
+La eliminación es física, permitida únicamente sin hijos ni referencias entrantes. Se comprueban Salud, Reproducción (macho, hembra y cría) y cualquier registro histórico de `production_records` conservado en PostgreSQL. Tener padres no impide eliminar una cría sin referencias entrantes. Se devuelve 204; repetir el borrado devuelve 404. No existe restauración ni `deletedAt` en Animal.
 
 Las claves foráneas usan `RESTRICT`. El antiguo trigger que borraba historial y desvinculaba genealogía se retira; el trigger de seguimiento técnico sigue registrando tombstones para borrados físicos.
 
@@ -133,7 +111,7 @@ La migración `20261110000000_animal_lifecycle`:
 
 Datos antiguos incompatibles (duplicados al normalizar, identificadores inválidos, referencias rotas, ciclos, fechas incompatibles o borrados aún referenciados) hacen fallar la migración completa. No se inventan códigos ni se borra historial para resolverlos. El historial SQL anterior se conserva.
 
-La API nueva requiere aplicar las migraciones y regenerar Prisma. Sync y mobile siguen pendientes de adaptación a estos cambios de contrato; sus rutas no están activadas.
+La API requiere aplicar las migraciones y regenerar Prisma.
 
 ## Verificación
 

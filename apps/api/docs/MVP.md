@@ -1,6 +1,6 @@
 # Ayllu — alcance del backend para la primera versión
 
-La primera versión se dirige a pequeños y medianos ganaderos que crían una o varias especies. Cada animal tiene una ficha e historial propios. Quedan fuera los grupos y lotes. Producción se posterga.
+La primera versión se dirige a pequeños y medianos ganaderos que crían una o varias especies. Cada animal tiene una ficha e historial propios. Quedan fuera los grupos y lotes.
 
 La prioridad es completar la migración del backend. El refactor de la aplicación móvil corresponde a una etapa posterior.
 
@@ -174,4 +174,4 @@ El diseño acordado usa tres tablas: `Breeding` para el ciclo, la gestación y s
 
 Ver los [campos y restricciones acordados](BREEDING_MODULE.md) para la migración del backend.
 
-El [README del backend](../README.md) detalla las rutas activas y la verificación pendiente. El alcance del MVP incluye funcionalidades aún por implementar.
+El [README del backend](../README.md) detalla las rutas activas y cómo verificarlas.

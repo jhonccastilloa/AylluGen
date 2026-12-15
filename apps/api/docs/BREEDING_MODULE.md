@@ -66,7 +66,7 @@ La respuesta del ciclo y su corrección usan `outcomeDate` para los tres resulta
 
 El historial admite `animalId`, `femaleId`, `maleId`, `speciesId`, `status` (por defecto `ALL`), `startFrom` y `startTo`. La agenda admite `speciesId`, `expectedFrom` y `expectedTo`. Ambos usan rangos inclusivos y `limit`/`offset`. Se devuelven `400` para entradas inválidas, `401` sin autenticación, `404` para referencias desconocidas o ajenas y `409` para conflictos del ciclo, historial y vínculos.
 
-Se retiraron servicio, motor genético, repositorio, contratos, controlador y rutas antiguos. `application/schemas/breeding.schema.ts` conserva exclusivamente `breedingCreateSchema.shape.projectedCOI` y `.riskLevel` para el contrato inactivo de Sync. La evaluación HTTP devuelve `coi`, `riskLevel`, `relationship`, `commonAncestorIds`, `generationsAnalyzed` e `incomplete`. Los clientes anteriores deben contemplar `coi: null` y los niveles `LOW`, `MODERATE`, `HIGH` y `UNKNOWN`.
+La evaluación HTTP devuelve `coi`, `riskLevel`, `relationship`, `commonAncestorIds`, `generationsAnalyzed` e `incomplete`. Los clientes deben contemplar `coi: null` y los niveles `LOW`, `MODERATE`, `HIGH` y `UNKNOWN`.
 
 ### Validación de entradas y respuestas
 
@@ -120,7 +120,7 @@ Un índice único parcial por hembra para `MATED` y `PREGNANT` impide dos ciclos
 
 - **Reinicio aprobado:** la migración elimina todas las filas antiguas de `breedings` con `DELETE` dentro de la transacción. Los datos anteriores no permitían reconstruir ciclos ni cantidades del parto. Se conservan animales, genealogía, demás historiales y marcas de eliminación en `sync_records`. El trigger `sync_track` registra las bajas y avanza el reloj del propietario.
 - **Referencias a crías:** `AnimalPrismaRepository.hasReferences` consulta `birthLink` en lugar de contar referencias al antiguo `offspringId`. Las comprobaciones diferidas validan el estado final de las escrituras desde Animal, el ciclo, los empadres y las vinculaciones. El bloqueo de la cuenta serializa las altas concurrentes de crías.
-- **Sincronización:** las tablas nuevas conservan las fechas del dispositivo y del servidor. Aún falta adaptar el contrato de Sync y el registro de cambios de las tablas hijas, cuyo propietario se obtiene a través del ciclo.
+- **Propiedad:** los empadres y vínculos conservan sus propias marcas de tiempo y obtienen el propietario a través del ciclo.
 
 ## Migración `20261214010000_breeding_guards`
 

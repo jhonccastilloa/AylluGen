@@ -2,13 +2,11 @@
 
 API Node.js/TypeScript con Express, Prisma/PostgreSQL, Zod y JWT dentro de un monorepo pnpm.
 
-## Estado del refactor
+## Alcance
 
 El [alcance del MVP](docs/MVP.md) fija la gestión individual de animales y prioriza la migración del backend antes del refactor móvil.
 
-Migración incremental hacia arquitectura hexagonal. **Species, Animal, User, Auth, Salud y Reproducción están integrados**: dominio y casos de uso en `packages/core`, adaptadores en `src/modules` y ensamblaje explícito en `src/composition`.
-
-Los módulos anteriores permanecen como código pendiente de migración. Su presencia en el repositorio no implica que sus rutas estén montadas ni que sean el patrón para desarrollos nuevos.
+El backend consta de seis módulos: **Species, Animal, User, Auth, Salud y Reproducción**. El dominio y los casos de uso están en `packages/core`, los adaptadores en `src/modules` y el ensamblaje explícito en `src/composition`. La retirada de código inactivo conserva el esquema Prisma, los datos históricos y las restricciones de integridad de PostgreSQL.
 
 Salud tiene core, repositorio Prisma, integración inversa de fechas con Animal y ocho operaciones HTTP documentadas en OpenAPI. Sus mutaciones utilizan una unidad de trabajo acotada que coordina el lector de Animal y el repositorio sanitario dentro de la misma transacción y bloqueo por propietario. Ver [reglas, contratos y verificación](docs/HEALTH_MODULE.md). La migración sanitaria preparada elimina los registros antiguos de Salud conservando tombstones técnicos, según el reinicio acordado del módulo. Las nuevas operaciones y comprobaciones de fechas de Animal requieren aplicar ese schema.
 
@@ -39,7 +37,7 @@ La fecha de vencimiento persistida del refresh token se obtiene de su claim `exp
 
 Los JWT incluyen `tokenUse: "access"` o `tokenUse: "refresh"`. Cada verificador exige el propósito correspondiente después de verificar la firma, incluso si ambos secretos coinciden. Los tokens anteriores sin este claim dejan de aceptarse y requieren un nuevo inicio de sesión.
 
-Para compilar y ejecutar el resultado: `pnpm build` y `pnpm start`. El build general todavía tiene errores asociados a código anterior; consultar el apartado de verificación.
+Para compilar y ejecutar el resultado: `pnpm build` y `pnpm start`. La compilación limpia `dist` para no distribuir archivos retirados.
 
 La base requiere las migraciones SQL existentes, incluidos sus triggers y constraints. Para aplicar ese historial al destino configurado se utiliza `pnpm prisma:deploy`; `prisma db push` no es un sustituto. Para crear cambios de schema en desarrollo: `pnpm prisma:migrate`.
 
@@ -84,7 +82,7 @@ Docker utiliza el contexto del monorepo: `docker build -f apps/api/Dockerfile .`
 | POST               | `/api/sanity/:healthRecordId/complete`         | Completar una intervención programada                     |
 | POST               | `/api/sanity/:healthRecordId/cancel`           | Cancelar una intervención programada                      |
 
-Todas las rutas de Species, Animal, Reproducción y Salud requieren `Authorization: Bearer <token>` y operan sobre el usuario autenticado. Producción, Sync y health checks están desactivados en el agregador durante esta etapa.
+Todas las rutas de Species, Animal, Reproducción y Salud requieren `Authorization: Bearer <token>` y operan sobre el usuario autenticado.
 
 **Paginación de Animal, Salud y Reproducción:** `limit` indica cuántos elementos devolver (1–100, por defecto 50) y `offset` cuántos omitir (por defecto 0). Por ejemplo, `GET /api/animals?limit=20&offset=20` y `GET /api/sanity/upcoming?limit=20&offset=20` solicitan la segunda página de 20 elementos. `total` cuenta las coincidencias antes de paginar. Usar solo dígitos decimales y enviar cada parámetro una vez. Ver el [estándar para nuevos listados](MODULAR_ARCHITECTURE.md#paginación-compartida).
 
@@ -104,12 +102,12 @@ Swagger UI en `/api-docs` publica las operaciones activas bajo `/api` de [create
 
 ## Verificación
 
-Desde la raíz, ejecutar `pnpm build:shared`. Después, desde `apps/api`:
+Desde la raíz, ejecutar `pnpm test:shared`. Después, desde `apps/api`:
 
 ```sh
 pnpm exec jest tests/unit/presentation/specie-errors.test.ts --runInBand
 pnpm exec tsc --noEmit
-pnpm test -- --runInBand
+pnpm exec jest --runInBand
 pnpm build
 pnpm lint
 ```
@@ -119,8 +117,6 @@ La suite focalizada cubre errores de dominio, respuestas HTTP y Bearer con repos
 User/Auth: `pnpm exec jest tests/unit/presentation/auth-account.test.ts tests/unit/infrastructure/auth-persistence.test.ts tests/unit/validation/schemas.test.ts --runInBand`. Para verificar atomicidad y concurrencia con PostgreSQL real, configurar `AUTH_TEST_DATABASE_URL` con una base aislada y ejecutar `pnpm exec jest tests/integration/auth-persistence.test.ts --runInBand`. Esta suite aplica las migraciones en un schema único y lo elimina al terminar; se omite si falta la variable. No utiliza `DATABASE_URL` como alternativa.
 
 Animal: `pnpm exec jest tests/unit/validation/animal-entity.test.ts tests/unit/presentation/animal.test.ts tests/unit/infrastructure/animal-persistence.test.ts --runInBand`. La suite `tests/integration/animal-persistence.test.ts` requiere `ANIMAL_TEST_DATABASE_URL` aislada, aplica todo el historial SQL en un schema único y lo elimina al terminar. Comprueba migración de filas antiguas, restricciones, rollback y concurrencia. Si se omite, no acredita esas garantías con PostgreSQL real.
-
-El typecheck general conserva fallos en código anterior, incluidos `modules/species`, módulos pendientes y las reglas antiguas de Animal todavía importadas por sync. También hay pruebas antiguas pendientes de adaptar a los contratos del core. Los resultados históricos no representan el estado actual de toda la migración.
 
 Salud: `pnpm exec jest tests/unit/presentation/health.test.ts --runInBand` verifica HTTP, composición y OpenAPI con repositorio en memoria. Las suites `tests/integration/health-schema.test.ts` y `tests/integration/health-persistence.test.ts` requieren `HEALTH_TEST_DATABASE_URL` aislada. Ver [todos los comandos y resultados](docs/HEALTH_MODULE.md#verificación).
 
@@ -132,7 +128,7 @@ La limitación de solicitudes se activa únicamente con `NODE_ENV=production`: l
 
 ## Logging
 
-Durante la migración, `infrastructure/logging/logger.ts` crea una única instancia Winston al importar el módulo. La composición la inyecta mediante el contrato `ILogger` en los middlewares. El contexto de solicitud se establece antes de los parsers y devuelve `X-Request-ID`; se admite un identificador de 1–128 caracteres alfanuméricos, punto, guion o guion bajo, o se genera un UUID.
+`buildInfrastructure` crea el logger Winston mediante `createLogger` y lo inyecta mediante el contrato `ILogger` en los middlewares. El contexto de solicitud se establece antes de los parsers y devuelve `X-Request-ID`; se admite un identificador de 1–128 caracteres alfanuméricos, punto, guion o guion bajo, o se genera un UUID.
 
 `LOG_LEVEL` permite `error`, `warn`, `info`, `http`, `verbose`, `debug` o `silly` (por defecto: debug en desarrollo, error en pruebas e info en producción). Consola legible en desarrollo y JSON en otros entornos.
 
@@ -140,11 +136,8 @@ Archivos activos por defecto en producción; `LOG_FILE_ENABLED=true/false` lo so
 
 `LOG_FILE_MAX_SIZE` requiere unidad `k`, `m` o `g`; no acepta números sin unidad.
 
-Las opciones anteriores `LOG_FORMAT`, `LOG_SANITIZE`, `REQUEST_ID_HEADER` y sampling ya no forman parte de la configuración. Los consumidores antiguos importan directamente la misma instancia de `infrastructure/logging/logger.ts`, sin setters ni inicialización adicional. Cuando esos consumidores migren a inyección, se podrá mover la creación a composición.
-
 ## Referencias
 
 - [Arquitectura y guía del refactor](MODULAR_ARCHITECTURE.md): referencia única para el flujo nuevo.
 - [Instrucciones para agentes](AGENTS.md): reglas de trabajo y alcance.
 - [OpenAPI](OPENAPI_ARCHITECTURE.md): mecanismo de registro y límites.
-- [Sync](docs/LOCAL_FIRST.md), [fechas de dispositivo](docs/ANIMAL_DEVICE_DATES.md) y [contrato de integración](.claude/docs/ai/watermelon-sync/api-handoff.md): documentación especializada conservada. Su contenido requiere revisión específica antes de cambiar esos subsistemas; no define la arquitectura del refactor ni acredita rutas activas.

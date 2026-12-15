@@ -2,13 +2,13 @@
 
 ## Estado
 
-Core, repositorio Prisma, validación inversa de fechas en Animal y presentación HTTP implementados. La composición monta las ocho operaciones en `/api/sanity` y OpenAPI utiliza sus esquemas nuevos. Se retiró el flujo legacy de Salud, conservando únicamente el esquema de creación que todavía consume Sync. El schema Prisma y la migración SQL están preparados; la migración no se ha aplicado ni verificado contra PostgreSQL.
+La composición monta ocho operaciones en `/api/sanity`. El core define las reglas, los adaptadores Prisma coordinan las validaciones con Animal y OpenAPI utiliza los esquemas de presentación HTTP.
 
 ## Intervención e identidad
 
 Cada registro representa una intervención concreta sobre un único animal. Una sola tabla `HealthRecord`, conservando el nombre físico `health_records`, contiene intervenciones programadas, realizadas o canceladas. Completar una programación actualiza el mismo registro y conserva su fecha programada.
 
-El nombre base del módulo es `Health`: `HealthEntity`, `IHealthRepository`, `HealthValidator`, `CreateHealthUseCase`, `HealthPrismaRepository` y `HealthController`. `HealthRecord` es el nombre del modelo Prisma. Por compatibilidad, HTTP conserva el parámetro `healthRecordId` y la página `{ records, total }`; Sync sigue consumiendo `healthRecordCreateSchema`.
+El nombre base del módulo es `Health`: `HealthEntity`, `IHealthRepository`, `HealthValidator`, `CreateHealthUseCase`, `HealthPrismaRepository` y `HealthController`. `HealthRecord` es el nombre del modelo Prisma. HTTP utiliza el parámetro `healthRecordId` y la página `{ records, total }`.
 
 Se puede registrar directamente una intervención ya realizada. Cada próxima dosis o intervención se crea como otro registro independiente, con su propio estado; se retira `nextDueDate`. No se generan próximas intervenciones automáticamente.
 
@@ -34,7 +34,7 @@ Los textos se recortan en los extremos; los opcionales se limpian con `null`. Un
 
 Se sustituyen `date`, `completed` y `nextDueDate` por los nuevos campos explícitos. Se conservan en persistencia los timestamps técnicos necesarios para la infraestructura existente.
 
-El módulo cubre salud y cuidados: `SHEARING` registra la intervención de esquila; la cantidad de fibra obtenida pertenece a Producción. Se admiten varias intervenciones del mismo tipo y fecha, sin una restricción de unicidad artificial.
+El módulo cubre salud y cuidados: `SHEARING` registra la intervención de esquila sin cuantificar la fibra obtenida. Se admiten varias intervenciones del mismo tipo y fecha.
 
 ## Estados y operaciones
 
@@ -336,13 +336,9 @@ Se sustituyen los índices simples de propietario, tipo y fecha antigua por los 
 
 Las comprobaciones de fila no implementan transiciones: programar/reprogramar solo animales activos, impedir reabrir estados finales, mantener `animalId` inmutable y traducir las contradicciones sanitarias a errores de dominio están implementados en los casos de uso de Salud. La unidad de trabajo implementa el bloqueo de propietario previo a las lecturas; la presencia de triggers por sí sola no sustituye ese protocolo.
 
-Los consumidores de Sync y mobile continúan pendientes de su propia migración. La fixture sanitaria de integración de Animal ya utiliza los campos nuevos para poder aplicar todo el historial SQL.
-
-## Presentación y retirada del legacy
+## Presentación
 
 `modules/health/presentation/http` contiene controlador, DTOs, mapper, esquemas Zod y router. `buildContainer` ensambla los ocho casos de uso y `createRoutes` monta el router autenticado. OpenAPI registra las mismas entradas y respuestas, con fechas de calendario, paginación, acciones explícitas y errores públicos.
-
-Se retiraron servicio, entidad, puerto, repositorio concreto, controlador, router y pruebas del servicio legacy. Salud ya no importa contratos antiguos de Animal. `application/schemas/health.schema.ts` conserva `healthRecordCreateSchema` porque `sync/application/schemas/watermelon.schema.ts` lee su `.shape.type`; no es el contrato HTTP activo. Se eliminaron los demás esquemas y tipos sin consumidores. Los contratos antiguos de Animal todavía tienen consumidores en Producción y Sync.
 
 ## Verificación
 
@@ -353,8 +349,6 @@ Después de `pnpm.cmd build:shared`, desde `apps/api`:
 ```sh
 pnpm.cmd exec jest tests/unit/application/health.test.ts tests/unit/infrastructure/health-persistence.test.ts tests/unit/infrastructure/health-unit-of-work.test.ts tests/unit/infrastructure/animal-persistence.test.ts tests/unit/presentation/health.test.ts tests/unit/presentation/animal.test.ts tests/unit/application/animal-health-dates.test.ts tests/integration/health-persistence.test.ts --runInBand
 ```
-
-Resultado: 104 pruebas aprobadas y 12 pruebas de integración omitidas por falta de `HEALTH_TEST_DATABASE_URL`. Build compartido y lint correctos. El typecheck general conserva los errores legacy y no reportó diagnósticos en los archivos de este refactor.
 
 La suite de la unidad de trabajo verifica que el callback espera el bloqueo, ambos adaptadores usan el mismo cliente local, cada operación recibe instancias nuevas, los clientes raíz conservan su independencia y operaciones superpuestas no intercambian clientes. También comprueba propagación de fallos del callback y del commit, y rechazo cuando falta la fila de bloqueo. Las pruebas de integración verifican rollback y concurrencia en PostgreSQL.
 
@@ -367,8 +361,6 @@ pnpm.cmd exec jest tests/unit/presentation/health.test.ts --runInBand
 ```
 
 La suite utiliza `buildInfrastructure`, `buildContainer` y `createRoutes`, sustituyendo los repositorios de Salud/Animal y la unidad de trabajo sanitaria por dobles en memoria. Cubre las ocho operaciones, Bearer y ownership, estados finales, cronología, DTOs sin campos privados, filtros estrictos, agenda, paginación, cuerpos vacíos y generación OpenAPI. No acredita integración PostgreSQL.
-
-Resultado: 42 pruebas HTTP de Salud aprobadas. Las suites de regresión de presentación Animal, Auth, Species y cierre del servidor aprobaron otras 66 pruebas. Build compartido y lint correctos; el typecheck general sigue fallando en módulos legacy y no reportó diagnósticos en el flujo HTTP nuevo de Salud. Las 51 pruebas PostgreSQL indicadas abajo permanecen omitidas por falta de conexiones aisladas.
 
 ### Core
 
@@ -390,8 +382,6 @@ Después de `pnpm.cmd build:shared`, desde `apps/api`:
 pnpm.cmd exec jest tests/unit/infrastructure/health-persistence.test.ts tests/unit/infrastructure/animal-persistence.test.ts tests/unit/application/animal-health-dates.test.ts tests/unit/application/health.test.ts tests/unit/validation/health-entity.test.ts tests/unit/presentation/animal.test.ts tests/integration/health-persistence.test.ts tests/integration/health-schema.test.ts tests/integration/animal-persistence.test.ts --runInBand
 ```
 
-Resultado de esta etapa: 97 pruebas aprobadas, build compartido y lint correctos. El typecheck general conserva errores legacy; no reportó diagnósticos en los archivos nuevos ni en la composición modificada. Se omitieron 51 pruebas PostgreSQL: 12 del adaptador Salud, 26 del schema Salud y 13 de Animal, por falta de las conexiones aisladas.
-
 `tests/integration/health-persistence.test.ts` requiere `HEALTH_TEST_DATABASE_URL`, crea un schema temporal propio, aplica todas las migraciones y lo elimina al terminar. Utiliza los repositorios reales de Salud y Animal, `HealthPrismaUnitOfWork` y sus casos de uso. Cubre persistencia, ownership, proyecciones, cronología bidireccional, filtros y paginación, rollback de filas/snapshots/relojes, borrado restringido, completar contra cancelar, correcciones concurrentes y carreras entre Salud y cambios de nacimiento, salida o eliminación de Animal. Su omisión no verifica esas garantías.
 
 ### Schema y migración
@@ -409,15 +399,3 @@ La suite `tests/integration/health-schema.test.ts` requiere `HEALTH_TEST_DATABAS
 Sus 26 casos cubren limpieza y tombstones, conservación de otros datos, snapshots nuevos, restricciones de estado/textos/fechas, ownership, borrado restrictivo, fechas en ambas direcciones, rollback de snapshots y relojes, constraints inmediatos y concurrencia entre escritores SQL que adquieren el bloqueo de propietario. No es una prueba de futuros casos de uso o endpoints de Salud.
 
 Verificación posterior con la migración de Reproducción: pasaron las suites de esquema y persistencia de Salud y la de persistencia de Animal en PostgreSQL 17.10 aislado. El despliegue en la base de destino sigue pendiente.
-
-## Plan de implementación
-
-- [x] Acordar y documentar las reglas de negocio.
-- [x] Concretar contratos de operaciones y consultas: rutas, entradas, errores, orden estable, límites y valores por defecto de paginación/agenda.
-- [x] Rediseñar Prisma y preparar la migración SQL, definiendo el tratamiento del legacy.
-- [x] Implementar entidad, reglas, puertos y casos de uso del core.
-- [x] Implementar persistencia transaccional e integración de validaciones con Animal.
-- [x] Implementar controlador, DTO mapper, validaciones, rutas, composición y OpenAPI.
-- [x] Retirar servicio y adaptadores antiguos de Salud, adaptar pruebas y eliminar sus imports legacy de Animal.
-- [x] Eliminar contratos que pierdan su último consumidor y actualizar la lista de retirada de Animal.
-- [x] Verificar reglas y HTTP con pruebas focalizadas y persistencia, rollback y concurrencia Salud/Animal con PostgreSQL aislado.

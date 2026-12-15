@@ -6,7 +6,9 @@ Swagger publica las operaciones de negocio montadas bajo `/api`. La referencia e
 
 [El registro central](src/infrastructure/openapi/index.ts) utiliza OpenAPIRegistry y OpenApiGeneratorV3 de `@asteasolutions/zod-to-openapi`. Las definiciones de negocio son Zod; los paths se registran explícitamente.
 
-El índice importa los registros activos de `src/infrastructure/openapi/features`: `auth.openapi.ts`, `users.openapi.ts`, `animals.openapi.ts`, `breedings.openapi.ts`, `health.openapi.ts` y `species.openapi.ts`. Los archivos de Producción y Sync se conservan para sus migraciones y quedan fuera del índice mientras sus routers estén desactivados.
+El índice importa los registros de `src/infrastructure/openapi/features`: `auth.openapi.ts`, `users.openapi.ts`, `animals.openapi.ts`, `breedings.openapi.ts`, `health.openapi.ts` y `species.openapi.ts`.
+
+Los esquemas HTTP importan `z` de [@presentation/http/zod](src/presentation/http/zod.ts). Este módulo instala la extensión antes de crear esquemas, incluso si los controladores se cargan antes que Swagger. Jest usa la misma inicialización que el servidor.
 
 El servidor importa directamente la especificación de `src/infrastructure/openapi/index.ts` y monta Swagger UI en **/api-docs**; no monta las rutas alternativas de JSON/swagger descritas en las guías anteriores.
 
@@ -24,7 +26,7 @@ Salud registra sus ocho operaciones activas en `/api/sanity`, incluidas agenda, 
 
 ## Añadir o modificar una API
 
-1. Definir/reutilizar esquema Zod del módulo; distinguir entradas de respuestas y fechas ISO REST frente a epoch ms de sync.
+1. Definir o reutilizar el esquema Zod del módulo; distinguir entradas de respuestas y fechas de calendario de marcas de tiempo ISO.
 2. Confirmar método, prefijo montado, ownership JWT y códigos HTTP del controller.
 3. Registrar path y esquemas de respuesta en el archivo OpenAPI del feature, incluyendo seguridad Bearer cuando corresponda.
    En listados paginados, pasar a `request.query` el mismo `paginationSchema` o su extensión que usa el controlador. Verificar `type: integer`, mínimos, máximos y valores predeterminados en `tests/unit/validation/pagination.test.ts`. Ver [paginación compartida](MODULAR_ARCHITECTURE.md#paginación-compartida).

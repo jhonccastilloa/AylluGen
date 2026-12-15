@@ -2,9 +2,7 @@
 
 ## Dirección y estado actual
 
-La migración es incremental: las reglas de negocio y casos de uso se extraen a `packages/core`, y cada aplicación implementa sus adaptadores. **Species es la referencia del flujo nuevo de la API.** La existencia de módulos antiguos no convierte sus patrones en reglas para módulos nuevos.
-
-Esta guía describe lo implementado y distingue las garantías pendientes. No implica que todos los módulos o clientes ya utilicen esta estructura.
+Animal, Auth, Breeding, Health, Species y User definen sus reglas y casos de uso en `packages/core`. La API implementa sus adaptadores y los ensambla en `src/composition`. Species ilustra el flujo HTTP y Animal, Salud y Reproducción la coordinación transaccional entre módulos.
 
 ## Distribución de responsabilidades
 
@@ -29,7 +27,7 @@ apps/api/src/
   server.ts                        configuración de Express
 ```
 
-`modules/specie` (singular) es el adaptador nuevo. `modules/species` (plural) pertenece a la implementación anterior.
+`modules/specie` es el adaptador de `packages/core/src/species` y expone `/api/species`.
 
 ## Flujo de una solicitud
 
@@ -54,9 +52,7 @@ Express → autenticación → SpecieRouter → SpecieController
 - Los routers importan `authMiddleware` directamente. El middleware extrae Bearer y llama a `tokenService.verifyAccess(token)` conservando el contexto de la instancia. `App` y el agregador de rutas reciben los controladores; la autenticación se conecta dentro de los routers. En pruebas, la clase JWT admite configuraciones independientes y el middleware compartido utiliza la configuración de la aplicación o un mock de su módulo.
 - El adaptador distingue access y refresh mediante `tokenUse`, genera un `jti` único por refresh y obtiene su vencimiento del `exp` del token recién emitido. La lectura de `exp` es privada y no sustituye la verificación de tokens recibidos. Las duraciones conservan formatos como `15m` y `7d`.
 - `verifyRefresh()` traduce errores JWT a `AuthError` con `INVALID_REFRESH_TOKEN`. Los errores JWT de access llegan al mapper HTTP, conservando `INVALID_TOKEN` y `TOKEN_EXPIRED`.
-- Se retiró `shared/utils/jwt.ts`. Las pruebas del adaptador están en `tests/unit/infrastructure/jwt-token-service.test.ts`.
-
-DTOs, esquemas y mappers cumplen responsabilidades distintas; no aplica la antigua prohibición general de DTOs. Tampoco se exige un árbol de cuatro capas dentro de cada módulo de la API.
+- Las pruebas del adaptador están en `tests/unit/infrastructure/jwt-token-service.test.ts`.
 
 ### Contratos y mapeo de respuestas HTTP
 
@@ -136,7 +132,7 @@ El mapper HTTP común traduce `validation` a 400, `not_found` a 404, `conflict` 
 
 La autenticación utiliza `UnauthenticatedError`; acepta un único token Bearer con esquema insensible a mayúsculas y verifica el JWT. El middleware de errores añade `WWW-Authenticate: Bearer` a las respuestas 401.
 
-Los mensajes técnicos de Prisma no deben convertirse en mensajes públicos de dominio. `AppError`, el manejo HTTP anterior, el middleware de validación antiguo y el contenedor `shared/di` fueron retirados. Sus consumidores pendientes conservan imports rotos hasta su migración; es una decisión explícita de esta etapa.
+Los mensajes técnicos de Prisma no deben convertirse en mensajes públicos de dominio.
 
 Los casos de uso conservan sus errores de negocio específicos. Como respaldo global, `presentation/errors/mapHttpError.ts` traduce errores conocidos de Prisma: `P2002` a 409 `RESOURCE_CONFLICT`, `P2003` a 409 `RELATION_CONFLICT` y `P2025` a 404 `RESOURCE_NOT_FOUND`. Este último puede indicar un registro relacionado requerido, no necesariamente el recurso de la URL. Las respuestas usan mensajes públicos fijos y no exponen mensajes ni metadatos de Prisma. Los demás errores, incluidos fallos de conexión o validación de consultas Prisma, conservan el 500 genérico. Los repositorios no necesitan capturar estas excepciones y el core no depende de Prisma.
 
@@ -146,7 +142,7 @@ El borrado es físico y solo se permite si ningún animal del usuario referencia
 
 La migración `20261101010000_species_physical_deletion` termina los borrados lógicos anteriores y retira `Species.deletedAt`. Si una especie previamente eliminada todavía tiene animales asociados, la clave foránea impide aplicar esa limpieza; no se eliminan animales en cascada.
 
-## Añadir el siguiente módulo
+## Coordinación entre módulos
 
 ### Referencia Animal
 
@@ -196,9 +192,9 @@ createdAt       DateTime @default(now())
 updatedAt       DateTime @updatedAt
 ```
 
-- Al sincronizar un alta offline, conservar el UUID generado en el dispositivo y las dos fechas del cliente. `clientCreatedAt` es inmutable; `clientUpdatedAt` refleja la última edición local, incluso si ocurrió antes del primer envío. Un reintento conserva el UUID. Recrear un registro eliminado requiere un UUID nuevo para no reutilizar una identidad con marca de eliminación (tombstone).
-- `createdAt` y `updatedAt` registran las escrituras del servidor. Las fechas del cliente son metadatos de persistencia y Sync, no entradas de los casos de uso de negocio. Ninguna de las cuatro sustituye a la fecha del evento, como `matingDate`.
-- Usar versiones del servidor para detectar cambios y conflictos. El reloj del dispositivo no determina el orden de sincronización.
+- `clientCreatedAt` es inmutable; `clientUpdatedAt` identifica la última edición del cliente. Recrear un registro eliminado requiere un UUID nuevo para no reutilizar una identidad con marca de eliminación (tombstone).
+- `createdAt` y `updatedAt` registran las escrituras del servidor. Las fechas del cliente son metadatos de persistencia, no entradas de los casos de uso de negocio. Ninguna de las cuatro sustituye a la fecha del evento, como `matingDate`.
+- PostgreSQL mantiene las versiones del servidor independientemente del reloj del dispositivo. Estos metadatos no constituyen un protocolo HTTP.
 
 ### Pasos
 
@@ -216,7 +212,7 @@ import { DomainError } from "@ayllugen/core/errors/domain";
 import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
 ```
 
-Consultar `packages/core/package.json` para los exports. No reutilizar los antiguos paths `/species/create`, `/entity` o `/deletion-policy`. Cada módulo migrado exporta sus casos de uso explícitamente desde `application/use-cases/index.ts`; composición y controladores utilizan esa entrada.
+Consultar `packages/core/package.json` para los exports. Cada módulo exporta sus casos de uso explícitamente desde `application/use-cases/index.ts`; composición y controladores utilizan esa entrada.
 
 Seguir nombres concretos como `SpecieEntity`, `CreateSpecieUseCase`, `SpeciePrismaRepository`, `SpecieController` y `SpecieRouter`. Mantener el estilo existente y no renombrar contratos públicos solo para uniformarlos.
 
@@ -229,26 +225,18 @@ Seguir nombres concretos como `SpecieEntity`, `CreateSpecieUseCase`, `SpeciePris
 - Cada error de dominio declara `public readonly code` con la unión de códigos de su módulo. El mapa `kindByCode` utiliza `satisfies Record<ErrorCode, DomainErrorKind>` para comprobar que cubre todos los códigos con categorías válidas.
 - Esta convención de tipos conserva los códigos y mensajes públicos existentes.
 
-## Coexistencia durante la migración
+## Cuentas y sesiones
 
 Los casos de uso de Auth construyen `RefreshTokenEntity.create(...)` con usuario y token no vacíos y una fecha válida. Sus getters son de solo lectura y la fecha se copia para evitar mutaciones externas. Una fecha pasada es válida como dato; la vigencia se comprueba al renovar. El adaptador Prisma mapea explícitamente sus propiedades a los datos persistidos.
 
 En Auth, registro y cambio de contraseña construyen `PlainPassword.create(...)`, un objeto de valor que valida la política antes del hashing. `IPasswordHasher.hash` recibe `PlainPassword`; `verify` recibe un `string` para no aplicar nuevas reglas a credenciales existentes. `UserEntity` conserva únicamente el hash. La representación de texto/JSON de `PlainPassword` está redactada; el adaptador de hashing accede explícitamente a `value`.
 
-- Los módulos anteriores pendientes conservan servicios, Inversify y otras convenciones. User/Auth ya migraron: sus entidades, puertos y casos de uso están en `packages/core/src/user` y `auth`; los adaptadores de la API usan `presentation/http` e `infrastructure`. `AuthRepository` define operaciones atómicas de cuenta/sesiones sin exponer Prisma al core. El antiguo archivo `auth/application/schemas/auth.schema.ts` conserva únicamente la inicialización OpenAPI que todavía importa sync.
-- Species, Animal, Salud, Reproducción, Auth y `/users/me` están montados. La reactivación de los demás módulos forma parte de migraciones posteriores.
-- Reproducción expone [17 operaciones en `/api/breedings`](docs/BREEDING_MODULE.md#contrato-http). Solo mantiene `breeding/application/schemas/breeding.schema.ts` para los campos `projectedCOI` y `riskLevel` del esquema inactivo de Sync. El contrato HTTP usa `breeding/presentation/http/breedingSchema.ts`.
-- Salud retiró servicio, entidad, puerto y adaptadores legacy, junto con sus imports antiguos de Animal. Conserva únicamente `health/application/schemas/health.schema.ts`, porque Sync consume `healthRecordCreateSchema.shape.type`. El contrato activo está en `health/presentation/http/healthSchema.ts`.
-- Animal conserva únicamente contratos legacy que aún importan módulos pendientes: `domain/entities/Animal.ts`, `domain/repositories/IAnimalRepository.ts`, `domain/services/AnimalRules.ts` y `application/schemas/animal.schema.ts`. Sus antiguos servicio, repositorio concreto, controlador y router se retiraron. Sync/mobile requieren una migración posterior al nuevo contrato Animal antes de reactivarse.
-- Conservar las migraciones SQL y sus constraints/triggers. Una reorganización de código no justifica cambiar garantías de persistencia.
-- Los documentos especializados de sync y OpenAPI describen sus propios subsistemas y necesitan revisión cuando se trabaje en ellos.
+`IAuthRepository` define operaciones atómicas de cuenta y sesiones sin exponer Prisma al core. El adaptador Prisma realiza el alta mediante escritura anidada y coordina los cambios de credenciales y sesiones mediante bloqueo de la cuenta.
 
 ## Pendientes explícitos de Species
 
 - Verificar el manejo global de errores de persistencia con PostgreSQL real; las pruebas HTTP actuales simulan errores Prisma.
 - Alinear la búsqueda de nombres sin distinción de mayúsculas con la unicidad de la base.
 - Definir la política ante actualizaciones concurrentes y la garantía del borrado frente a asociaciones de animales.
-- Ampliar información de diagnóstico cuando se defina una política para detalles técnicos. La composición inyecta la instancia compartida de `infrastructure/logging/logger.ts`, construida mediante `createLogger.ts`, con contrato `shared/logging/Logger.ts` y contexto HTTP antes de los parsers. La instancia compartida es transitoria hasta migrar los consumidores antiguos a inyección.
-- Adaptar pruebas e imports antiguos.
 
 El mapeo correcto de errores HTTP no garantiza atomicidad ni detección de actualizaciones perdidas. Consultar [README](README.md) para comandos y limitaciones de las verificaciones.
