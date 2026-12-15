@@ -11,16 +11,10 @@ const adapter = new PrismaPg({
 });
 const prisma = new PrismaClient({
   adapter,
-  // Query/error logging can include private sync record values. Use service metadata.
+  // Query/error logging can include private record values. Use service metadata.
   log: ["warn"],
 });
 
 export { prisma };
-
-export async function transaction<T>(
-  fn: (tx: PrismaTransaction) => Promise<T>,
-): Promise<T> {
-  return prisma.$transaction(fn);
-}
 
 export type PrismaTransaction = Prisma.TransactionClient;

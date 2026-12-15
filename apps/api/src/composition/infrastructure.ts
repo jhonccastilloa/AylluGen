@@ -17,7 +17,8 @@ import type { PrismaClient } from "@infrastructure/database/prisma/generated/cli
 import { AnimalPrismaUnitOfWork } from "../infrastructure/database/AnimalPrismaUnitOfWork";
 import { BreedingPrismaUnitOfWork } from "../infrastructure/database/BreedingPrismaUnitOfWork";
 import { HealthPrismaUnitOfWork } from "../infrastructure/database/HealthPrismaUnitOfWork";
-import { logger } from "../infrastructure/logging/logger";
+import { createLogger } from "../infrastructure/logging/createLogger";
+import { config } from "../shared/constants/config";
 import { AnimalPrismaRepository } from "../modules/animal/infrastructure/persistence/AnimalPrismaRepository";
 import { PedigreePrismaReader } from "../modules/animal/infrastructure/persistence/PedigreePrismaReader";
 import { BreedingPrismaRepository } from "../modules/breeding/infrastructure/persistence/BreedingPrismaRepository";
@@ -54,7 +55,7 @@ export interface IInfrastructure {
 
 export const buildInfrastructure = (): IInfrastructure => {
   return {
-    logger,
+    logger: createLogger(config.logging),
     prisma,
     animalUnitOfWork: new AnimalPrismaUnitOfWork(prisma),
     breedingUnitOfWork: new BreedingPrismaUnitOfWork(prisma),

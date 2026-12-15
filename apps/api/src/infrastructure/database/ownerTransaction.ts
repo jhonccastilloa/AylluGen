@@ -1,7 +1,7 @@
 import type { PrismaTransaction } from "./prisma/client";
 import type { PrismaClient } from "./prisma/generated/client";
 
-// Shared write mutex for Animal, Health, Breeding and the technical sync triggers.
+// Animal, Health, Breeding and the database triggers lock the same owner row.
 export async function withPrismaOwnerTransaction<T>(
   client: PrismaClient,
   userId: string,

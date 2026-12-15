@@ -10,17 +10,11 @@ import { createBreedingRouter } from "../../modules/breeding/presentation/http/B
 export const createRoutes = (controllers: IContainerControllers): Router => {
   const router = Router();
 
-  // router.get("/health", healthCheck);
-  // router.get("/ready", readyCheck);
-  // router.get("/live", liveCheck);
   router.use("/auth", createAuthRouter(controllers.auth));
   router.use("/users", createUserRouter(controllers.user));
   router.use("/animals", createAnimalRouter(controllers.animal));
   router.use("/breedings", createBreedingRouter(controllers.breeding));
   router.use("/sanity", createHealthRouter(controllers.health));
-  // router.use("/production", productionRoutes);
-  // router.use("/sync", syncRoutes);
-
   router.use("/species", createSpecieRouter(controllers.specie));
 
   return router;
