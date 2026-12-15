@@ -8,21 +8,21 @@ Core: `packages/core/src/animal`. Adaptadores: `apps/api/src/modules/animal/infr
 
 ## Retirada del legacy
 
-La retirada de dependencias antiguas es parte obligatoria de cada migración. Salud ya retiró sus imports legacy de Animal. Producción, Reproducción y Sync mantienen rutas desactivadas, pero sus fuentes y pruebas todavía importan los siguientes archivos relativos a `apps/api/src/modules/animal/`:
+La retirada de dependencias antiguas es parte obligatoria de cada migración. Salud y Reproducción ya retiraron sus imports legacy de Animal. Producción y Sync mantienen rutas desactivadas, pero sus fuentes y pruebas todavía importan los siguientes archivos relativos a `apps/api/src/modules/animal/`:
 
-| Archivo retenido                           | Consumidores pendientes                                                                         | Condición de retirada                                                                           |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `domain/entities/Animal.ts`                | Producción, Reproducción, sus pruebas y el esquema legacy de Animal                             | Eliminar al retirar el último consumidor de `Animal`, `Sex` y los DTO antiguos.                 |
-| `domain/repositories/IAnimalRepository.ts` | Servicios y pruebas de Producción y Reproducción                                                | Eliminar cuando ambos módulos utilicen sus contratos migrados.                                  |
-| `domain/services/AnimalRules.ts`           | `sync/application/services/WatermelonService.ts`                                                | Eliminar al adaptar las validaciones de Sync al modelo nuevo.                                   |
-| `application/schemas/animal.schema.ts`     | Sync (`animalCreateSchema`), controladores de Producción y Reproducción (`animalIdParamSchema`) | Retirar cada export al desaparecer su último consumidor y borrar el archivo cuando quede vacío. |
+| Archivo retenido                           | Consumidores pendientes                                                        | Condición de retirada                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `domain/entities/Animal.ts`                | Producción, sus pruebas y el esquema legacy de Animal                          | Eliminar al retirar el último consumidor de `Animal`, `Sex` y los DTO antiguos.                 |
+| `domain/repositories/IAnimalRepository.ts` | Servicio y pruebas de Producción                                               | Eliminar al retirar el último consumidor en Producción.                                         |
+| `domain/services/AnimalRules.ts`           | `sync/application/services/WatermelonService.ts`                               | Eliminar al adaptar las validaciones de Sync al modelo nuevo.                                   |
+| `application/schemas/animal.schema.ts`     | Sync (`animalCreateSchema`), controlador de Producción (`animalIdParamSchema`) | Retirar cada export al desaparecer su último consumidor y borrar el archivo cuando quede vacío. |
 
 Seguimiento de retirada:
 
 - [x] Eliminar los esquemas legacy de actualización, consulta y respuesta, su esquema interno de relaciones y los alias de tipos sin consumidores.
 - [x] Migrar Salud: retirar imports de la entidad y el repositorio antiguos en fuentes y pruebas.
 - [ ] Migrar Producción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos en fuentes y pruebas.
-- [ ] Migrar Reproducción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos, incluido el motor genético y sus pruebas.
+- [x] Migrar Reproducción: retirar imports de la entidad, el repositorio y el esquema de parámetros antiguos, incluido el motor genético y sus pruebas.
 - [ ] Migrar Sync: retirar imports del esquema de creación y las reglas parentales antiguas.
 - [ ] Completar la retirada: eliminar los archivos restantes y los directorios legacy vacíos de Animal.
 
@@ -57,7 +57,7 @@ No se añaden nombre, raza, notas ni procedencia. Peso, Salud y Producción pert
 - Si se conocen las fechas, todo progenitor nace estrictamente antes que su cría.
 - Cambiar nacimiento también valida los hijos existentes, de cualquier estado.
 - Corregir nacimiento o salida revalida el historial sanitario: ninguna fecha programada/realizada puede preceder al nacimiento conocido y ninguna realizada puede superar la salida conocida. Se permite igualdad; una fecha programada puede ser posterior a la salida. Las comprobaciones incluyen registros sanitarios cancelados.
-- Se permite añadir, corregir y quitar padres. Una relación omitida conserva su valor; `null` la quita.
+- Se permite añadir, corregir y quitar padres. Una relación omitida conserva su valor; `null` la quita. Si la cría está vinculada a un parto, `AnimalValidator` rechaza cambios de padres o nacimiento que contradigan el [ciclo reproductivo](BREEDING_MODULE.md) con `ANIMAL_IN_USE`. Las fechas incompatibles con el historial como reproductor producen `ANIMAL_INVALID_DATES`.
 - Fundador significa que no hay padres registrados; no prueba ausencia real de parentesco ni implica coeficiente genético cero.
 - Vendidos y fallecidos siguen siendo consultables y pueden ser padres de crías históricas.
 - Especie y sexo solo pueden cambiar sin hijos ni referencias de Salud, Producción o Reproducción; además se revalidan los padres propios.
@@ -112,15 +112,16 @@ Errores de dominio: `ANIMAL_INVALID`, `ANIMAL_INVALID_DATES`, `ANIMAL_INVALID_PA
 
 ## Atomicidad y migración
 
-Crear, actualizar y eliminar reciben `IAnimalUnitOfWork`. El archivo `application/ports/AnimalUnitOfWork.ts` define la unidad de trabajo y su contexto `IAnimalTransaction`, que reúne tres contratos:
+Crear, actualizar y eliminar reciben `IAnimalUnitOfWork`. El archivo `application/ports/AnimalUnitOfWork.ts` define la unidad de trabajo y su contexto `IAnimalTransaction`, que reúne cuatro contratos:
 
 - `animals: IAnimalRepository`: persistencia, genealogía, unicidad y consulta de referencias entrantes con `hasReferences`.
 - `species: ISpecieReader`: `exists(userId, speciesId)` comprueba la especie propia seleccionando solo su ID.
 - `health: IHealthHistoryReader`: `hasDateConflict` contrasta los límites propuestos con el historial sanitario.
+- `breeding: IBreedingHistoryReader`: `findBirth` obtiene los datos del parto vinculado y `hasDateConflict` comprueba los empadres, las confirmaciones y los resultados del animal como reproductor.
 
-Animal importa los lectores desde `species/domain/ports/SpecieReader.ts` y `health/domain/ports/HealthHistoryReader.ts`. `AnimalPrismaUnitOfWork` construye `AnimalPrismaRepository`, `SpeciePrismaReader` y `HealthHistoryPrismaReader` con el mismo cliente local. Las consultas de detalle, listado e hijos reciben directamente el repositorio raíz.
+Animal importa los lectores de sus módulos de origen. `AnimalPrismaUnitOfWork` construye `AnimalPrismaRepository`, `SpeciePrismaReader`, `HealthHistoryPrismaReader` y `BreedingHistoryPrismaReader` con el mismo cliente local. Las consultas de detalle, listado e hijos reciben directamente el repositorio raíz.
 
-Animal y Salud comparten `withPrismaOwnerTransaction` en `infrastructure/database/ownerTransaction.ts`. Abre la transacción Read Committed, bloquea la fila del propietario en `sync_clocks` antes de cualquier lectura de negocio y aborta sin ejecutar el callback si falta la fila. Un fallo del callback revierte la operación. `HealthPrismaUnitOfWork` reutiliza `AnimalPrismaRepository` a través de `IAnimalReader`. Las carreras entre escrituras sanitarias y cambios de nacimiento/salida o eliminación de Animal se cubren en la suite opt-in `tests/integration/health-persistence.test.ts`, todavía pendiente de ejecución PostgreSQL.
+Animal y Salud comparten `withPrismaOwnerTransaction` en `infrastructure/database/ownerTransaction.ts`. Abre la transacción Read Committed, bloquea la fila del propietario en `sync_clocks` antes de cualquier lectura de negocio y aborta sin ejecutar el callback si falta la fila. Un fallo del callback revierte la operación. `HealthPrismaUnitOfWork` reutiliza `AnimalPrismaRepository` a través de `IAnimalReader`. Las carreras entre escrituras sanitarias y cambios de nacimiento/salida o eliminación de Animal se cubren en la suite opt-in `tests/integration/health-persistence.test.ts`, verificada en PostgreSQL 17.10 aislado.
 
 La migración `20261110000000_animal_lifecycle`:
 

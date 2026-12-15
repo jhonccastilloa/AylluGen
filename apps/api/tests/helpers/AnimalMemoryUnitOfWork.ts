@@ -7,6 +7,10 @@ import { AnimalMemoryRepository } from "./AnimalMemoryRepository";
 // Stage changes for the owner; this fake does not simulate PostgreSQL locks.
 export class AnimalMemoryUnitOfWork implements IAnimalUnitOfWork {
   readonly species = new Map<string, string>();
+  breeding: IAnimalTransaction["breeding"] = {
+    findBirth: async () => null,
+    hasDateConflict: async () => false,
+  };
 
   constructor(private readonly animalRepository: AnimalMemoryRepository) {}
 
@@ -23,6 +27,7 @@ export class AnimalMemoryUnitOfWork implements IAnimalUnitOfWork {
       animals.healthRecords.set(id, record);
     const result = await operation({
       animals,
+      breeding: this.breeding,
       species: { exists: async (owner, id) => this.species.get(id) === owner },
       health: {
         hasDateConflict: async (owner, id, birthDate, exitDate) =>

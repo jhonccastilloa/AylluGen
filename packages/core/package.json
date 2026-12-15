@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "exports": {
+    "./breeding/*": {
+      "types": "./dist/breeding/*.d.ts",
+      "default": "./dist/breeding/*.js"
+    },
     "./health/*": {
       "types": "./dist/health/*.d.ts",
       "default": "./dist/health/*.js"
@@ -38,6 +42,9 @@
   },
   "typesVersions": {
     "*": {
+      "breeding/*": [
+        "dist/breeding/*"
+      ],
       "health/*": [
         "dist/health/*"
       ],

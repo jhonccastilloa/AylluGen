@@ -5,6 +5,7 @@ import { createAuthRouter } from "../../modules/auth/presentation/http/AuthRoute
 import { createUserRouter } from "../../modules/user/presentation/http/UserRouter";
 import { createAnimalRouter } from "../../modules/animal/presentation/http/AnimalRouter";
 import { createHealthRouter } from "../../modules/health/presentation/http/HealthRouter";
+import { createBreedingRouter } from "../../modules/breeding/presentation/http/BreedingRouter";
 
 export const createRoutes = (controllers: IContainerControllers): Router => {
   const router = Router();
@@ -15,7 +16,7 @@ export const createRoutes = (controllers: IContainerControllers): Router => {
   router.use("/auth", createAuthRouter(controllers.auth));
   router.use("/users", createUserRouter(controllers.user));
   router.use("/animals", createAnimalRouter(controllers.animal));
-  // router.use("/breedings", breedingRoutes);
+  router.use("/breedings", createBreedingRouter(controllers.breeding));
   router.use("/sanity", createHealthRouter(controllers.health));
   // router.use("/production", productionRoutes);
   // router.use("/sync", syncRoutes);

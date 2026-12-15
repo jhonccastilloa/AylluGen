@@ -53,7 +53,7 @@ model Animal {
   mother            Animal?            @relation("MotherChildren", fields: [motherId], references: [id], onDelete: Restrict)
   fatherOf          Animal[]           @relation("FatherChildren")
   motherOf          Animal[]           @relation("MotherChildren")
-  breedings         Breeding[]         @relation("BreedingOffspring")
+  birthLink         BreedingOffspring?
   maleBreedings     Breeding[]         @relation("BreedingMale")
   femaleBreedings   Breeding[]         @relation("BreedingFemale")
   healthRecords     HealthRecord[]
@@ -93,29 +93,64 @@ model Species {
 }
 
 model Breeding {
-  id              String    @id @default(uuid())
-  maleId          String
-  femaleId        String
-  male            Animal    @relation("BreedingMale", fields: [maleId], references: [id], onDelete: Restrict)
-  female          Animal    @relation("BreedingFemale", fields: [femaleId], references: [id], onDelete: Restrict)
-  projectedCOI    Float
-  riskLevel       RiskLevel
-  offspringId     String?
-  offspring       Animal?   @relation("BreedingOffspring", fields: [offspringId], references: [id], onDelete: Restrict)
-  breedingDate    DateTime?
-  notes           String?
-  userId          String
-  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clientCreatedAt DateTime  @default(now())
-  clientUpdatedAt DateTime  @default(now())
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                   String              @id @default(uuid())
+  maleId               String?
+  femaleId             String
+  male                 Animal?             @relation("BreedingMale", fields: [maleId], references: [id], onDelete: Restrict)
+  female               Animal              @relation("BreedingFemale", fields: [femaleId], references: [id], onDelete: Restrict)
+  status               BreedingStatus
+  confirmationDate     DateTime?           @db.Date
+  confirmationNotes    String?             @db.VarChar(2000)
+  expectedDeliveryDate DateTime?           @db.Date
+  outcomeDate          DateTime?           @db.Date
+  outcomeNotes         String?             @db.VarChar(2000)
+  liveBirths           Int?
+  stillbirths          Int?
+  matings              Mating[]
+  offspring            BreedingOffspring[]
+  userId               String
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientCreatedAt      DateTime            @default(now())
+  clientUpdatedAt      DateTime            @default(now())
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
 
-  @@index([userId])
+  // SQL also enforces a single open cycle per female via a partial unique index.
+  @@index([userId, status, expectedDeliveryDate, id])
   @@index([maleId])
   @@index([femaleId])
-  @@index([offspringId])
   @@map("breedings")
+}
+
+model Mating {
+  id              String        @id @default(uuid())
+  breedingId      String
+  breeding        Breeding      @relation(fields: [breedingId], references: [id], onDelete: Cascade)
+  matingDate      DateTime      @db.Date
+  method          MatingMethod?
+  notes           String?       @db.VarChar(2000)
+  clientCreatedAt DateTime      @default(now())
+  clientUpdatedAt DateTime      @default(now())
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([breedingId, matingDate, id])
+  @@map("matings")
+}
+
+model BreedingOffspring {
+  id              String   @id @default(uuid())
+  breedingId      String
+  breeding        Breeding @relation(fields: [breedingId], references: [id], onDelete: Restrict)
+  animalId        String   @unique
+  animal          Animal   @relation(fields: [animalId], references: [id], onDelete: Restrict)
+  clientCreatedAt DateTime @default(now())
+  clientUpdatedAt DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([breedingId])
+  @@map("breeding_offspring")
 }
 
 model HealthRecord {
@@ -216,10 +251,17 @@ enum AnimalStatus {
   DECEASED
 }
 
-enum RiskLevel {
-  GREEN
-  YELLOW
-  RED
+enum BreedingStatus {
+  MATED
+  PREGNANT
+  NOT_PREGNANT
+  PREGNANCY_LOSS
+  DELIVERED
+}
+
+enum MatingMethod {
+  NATURAL
+  ARTIFICIAL_INSEMINATION
 }
 
 enum HealthType {

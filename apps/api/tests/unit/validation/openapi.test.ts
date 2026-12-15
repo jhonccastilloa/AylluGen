@@ -23,6 +23,20 @@ describe("Published API contract", () => {
       "/api/animals": ["get", "post"],
       "/api/animals/{id}": ["delete", "get", "put"],
       "/api/animals/{id}/children": ["get"],
+      "/api/breedings": ["get", "post"],
+      "/api/breedings/upcoming": ["get"],
+      "/api/breedings/calculate-coi": ["post"],
+      "/api/breedings/inbreeding/{animalId}": ["get"],
+      "/api/breedings/{breedingId}": ["delete", "get", "put"],
+      "/api/breedings/{breedingId}/matings": ["post"],
+      "/api/breedings/{breedingId}/matings/{matingId}": ["put"],
+      "/api/breedings/{breedingId}/confirm-pregnancy": ["post"],
+      "/api/breedings/{breedingId}/not-pregnant": ["post"],
+      "/api/breedings/{breedingId}/pregnancy-loss": ["post"],
+      "/api/breedings/{breedingId}/delivery": ["post"],
+      "/api/breedings/{breedingId}/offspring": ["post"],
+      "/api/breedings/{breedingId}/offspring/link": ["post"],
+      "/api/breedings/{breedingId}/offspring/{linkId}": ["delete"],
       "/api/sanity": ["get", "post"],
       "/api/sanity/upcoming": ["get"],
       "/api/sanity/{healthRecordId}": ["delete", "get", "put"],
@@ -40,6 +54,11 @@ describe("Published API contract", () => {
       paths["/api/species/{id}"]?.put,
       paths["/api/animals"]?.post,
       paths["/api/animals/{id}"]?.put,
+      paths["/api/breedings"]?.post,
+      paths["/api/breedings/{breedingId}"]?.put,
+      paths["/api/breedings/{breedingId}/matings"]?.post,
+      paths["/api/breedings/{breedingId}/matings/{matingId}"]?.put,
+      paths["/api/breedings/{breedingId}/offspring"]?.post,
       paths["/api/sanity"]?.post,
       paths["/api/sanity/{healthRecordId}"]?.put,
     ]) {
@@ -68,6 +87,93 @@ describe("Published API contract", () => {
       });
     },
   );
+
+  test("publishes authenticated Breeding operations with public schemas and explicit actions", () => {
+    const base = "/api/breedings";
+    const cycle = `${base}/{breedingId}`;
+    for (const [path, methods] of Object.entries(paths)) {
+      if (!path.startsWith(base)) continue;
+      for (const operation of [
+        methods?.get,
+        methods?.post,
+        methods?.put,
+        methods?.delete,
+      ]) {
+        if (!operation) continue;
+        expect(operation.security).toEqual(bearer);
+        expect(operation.responses).toHaveProperty("401");
+        for (const [, name] of path.matchAll(/\{(\w+)\}/g)) {
+          expect(operation.parameters).toContainEqual(
+            expect.objectContaining({
+              in: "path",
+              name,
+              required: true,
+              schema: expect.objectContaining({ format: "uuid" }),
+            }),
+          );
+        }
+      }
+    }
+    for (const route of [
+      `${base}/calculate-coi`,
+      ...[
+        "confirm-pregnancy",
+        "not-pregnant",
+        "pregnancy-loss",
+        "delivery",
+        "offspring/link",
+      ].map((action) => `${cycle}/${action}`),
+    ]) {
+      expect(paths[route]?.post?.requestBody).toMatchObject({
+        required: true,
+        content: {
+          "application/json": { schema: { additionalProperties: false } },
+        },
+      });
+    }
+    expect(paths[cycle]?.delete?.responses[204]).not.toHaveProperty("content");
+    expect(
+      paths[`${cycle}/offspring/{linkId}`]?.delete?.responses[200],
+    ).toHaveProperty("content");
+    const schemas = openApiSpec.components?.schemas;
+    expect(schemas?.BreedingCycle).toMatchObject({
+      additionalProperties: false,
+      properties: {
+        startDate: { format: "date" },
+        offspring: { type: "array" },
+        confirmationNotes: { maxLength: 2000 },
+        outcomeNotes: { maxLength: 2000 },
+        matings: {
+          type: "array",
+          items: { properties: { notes: { maxLength: 2000 } } },
+        },
+      },
+    });
+    for (const action of [
+      "matings",
+      "confirm-pregnancy",
+      "not-pregnant",
+      "pregnancy-loss",
+      "delivery",
+    ]) {
+      expect(paths[`${cycle}/${action}`]?.post?.requestBody).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { properties: { notes: { maxLength: 2000 } } },
+          },
+        },
+      });
+    }
+    expect(schemas?.PedigreeAssessment).toMatchObject({
+      properties: {
+        coi: { nullable: true, maximum: 1 },
+        incomplete: { type: "boolean" },
+      },
+    });
+    expect(JSON.stringify(schemas?.BreedingCycle)).not.toMatch(
+      /userId|clientCreatedAt|clientUpdatedAt|projectedCOI/,
+    );
+  });
 
   test("documents Species ownership, partial updates, public DTOs and restricted deletion", () => {
     const collection = paths["/api/species"];

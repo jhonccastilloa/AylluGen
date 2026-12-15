@@ -32,6 +32,26 @@ import {
   ListUpcomingHealthUseCase,
 } from "@ayllugen/core/health/application/use-cases/index";
 import { HealthController } from "../modules/health/presentation/http/HealthController";
+import {
+  AddMatingUseCase,
+  ConfirmNotPregnantUseCase,
+  ConfirmPregnancyUseCase,
+  CreateBreedingUseCase,
+  CreateOffspringUseCase,
+  DeleteBreedingUseCase,
+  EvaluateCrossUseCase,
+  GetAnimalInbreedingUseCase,
+  GetBreedingUseCase,
+  LinkOffspringUseCase,
+  ListBreedingUseCase,
+  ListUpcomingDeliveriesUseCase,
+  RecordDeliveryUseCase,
+  RecordPregnancyLossUseCase,
+  UnlinkOffspringUseCase,
+  UpdateBreedingUseCase,
+  UpdateMatingUseCase,
+} from "@ayllugen/core/breeding/application/use-cases/index";
+import { BreedingController } from "../modules/breeding/presentation/http/BreedingController";
 import { AnimalController } from "../modules/animal/presentation/http/AnimalController";
 import { AuthController } from "../modules/auth/presentation/http/AuthController";
 import { SpecieController } from "../modules/specie/presentation/http/SpecieController";
@@ -41,6 +61,7 @@ import type { IInfrastructure } from "./infrastructure";
 export interface IContainer {
   controllers: {
     animal: AnimalController;
+    breeding: BreedingController;
     health: HealthController;
     specie: SpecieController;
     user: UserController;
@@ -51,7 +72,9 @@ export interface IContainer {
 export type IContainerControllers = IContainer["controllers"];
 
 export const buildContainer = (infrastructure: IInfrastructure): IContainer => {
-  const { species, users, auth, animals, health } = infrastructure.repositories;
+  const { species, users, auth, animals, health, breeding } =
+    infrastructure.repositories;
+  const { breedingUnitOfWork, pedigreeReader } = infrastructure;
   const { idGenerator, passwords, tokens, animalUnitOfWork, healthUnitOfWork } =
     infrastructure;
 
@@ -99,8 +122,42 @@ export const buildContainer = (infrastructure: IInfrastructure): IContainer => {
     listUpcomingHealthUseCase: new ListUpcomingHealthUseCase(health, animals),
   });
 
+  const breedingController = new BreedingController({
+    createBreedingUseCase: new CreateBreedingUseCase(
+      breedingUnitOfWork,
+      idGenerator,
+    ),
+    updateBreedingUseCase: new UpdateBreedingUseCase(breedingUnitOfWork),
+    deleteBreedingUseCase: new DeleteBreedingUseCase(breedingUnitOfWork),
+    getBreedingUseCase: new GetBreedingUseCase(breeding),
+    listBreedingUseCase: new ListBreedingUseCase(breeding, animals),
+    listUpcomingDeliveriesUseCase: new ListUpcomingDeliveriesUseCase(breeding),
+    addMatingUseCase: new AddMatingUseCase(breedingUnitOfWork, idGenerator),
+    updateMatingUseCase: new UpdateMatingUseCase(breedingUnitOfWork),
+    confirmPregnancyUseCase: new ConfirmPregnancyUseCase(breedingUnitOfWork),
+    confirmNotPregnantUseCase: new ConfirmNotPregnantUseCase(
+      breedingUnitOfWork,
+    ),
+    recordPregnancyLossUseCase: new RecordPregnancyLossUseCase(
+      breedingUnitOfWork,
+    ),
+    recordDeliveryUseCase: new RecordDeliveryUseCase(breedingUnitOfWork),
+    createOffspringUseCase: new CreateOffspringUseCase(
+      breedingUnitOfWork,
+      idGenerator,
+    ),
+    linkOffspringUseCase: new LinkOffspringUseCase(
+      breedingUnitOfWork,
+      idGenerator,
+    ),
+    unlinkOffspringUseCase: new UnlinkOffspringUseCase(breedingUnitOfWork),
+    evaluateCrossUseCase: new EvaluateCrossUseCase(pedigreeReader),
+    getAnimalInbreedingUseCase: new GetAnimalInbreedingUseCase(pedigreeReader),
+  });
+
   return {
     controllers: {
+      breeding: breedingController,
       animal: animalController,
       health: healthController,
       specie: specieController,

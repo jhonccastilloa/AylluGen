@@ -6,15 +6,17 @@ Swagger publica las operaciones de negocio montadas bajo `/api`. La referencia e
 
 [El registro central](src/infrastructure/openapi/index.ts) utiliza OpenAPIRegistry y OpenApiGeneratorV3 de `@asteasolutions/zod-to-openapi`. Las definiciones de negocio son Zod; los paths se registran explícitamente.
 
-El índice importa los registros activos de `src/infrastructure/openapi/features`: `auth.openapi.ts`, `users.openapi.ts`, `animals.openapi.ts`, `health.openapi.ts` y `species.openapi.ts`. Los archivos de Reproducción, Producción y Sync se conservan para sus migraciones y quedan fuera del índice mientras sus routers estén desactivados.
+El índice importa los registros activos de `src/infrastructure/openapi/features`: `auth.openapi.ts`, `users.openapi.ts`, `animals.openapi.ts`, `breedings.openapi.ts`, `health.openapi.ts` y `species.openapi.ts`. Los archivos de Producción y Sync se conservan para sus migraciones y quedan fuera del índice mientras sus routers estén desactivados.
 
 El servidor importa directamente la especificación de `src/infrastructure/openapi/index.ts` y monta Swagger UI en **/api-docs**; no monta las rutas alternativas de JSON/swagger descritas en las guías anteriores.
 
 ## Cobertura y límites
 
-La especificación incluye 25 operaciones: Auth (5), cuenta (1), Species (5), Animal (6) y Salud (8). [La prueba del contrato publicado](tests/unit/validation/openapi.test.ts) comprueba el inventario de métodos y rutas, la política de campos adicionales y la seguridad y respuestas de Species.
+La especificación incluye 42 operaciones: Auth (5), cuenta (1), Species (5), Animal (6), Salud (8) y Reproducción (17). [La prueba del contrato publicado](tests/unit/validation/openapi.test.ts) comprueba el inventario de métodos y rutas, la política de campos adicionales y la seguridad y respuestas de Species y Reproducción.
 
-Marcar los cuerpos obligatorios y reutilizar el esquema del controlador. Auth, creación y edición usan `z.object()` para descartar propiedades desconocidas; en PUT debe quedar al menos una propiedad editable. Completar y cancelar en Salud usan `z.strictObject()` y publican `additionalProperties: false`. Los esquemas de respuesta también son estrictos.
+Marcar los cuerpos obligatorios y reutilizar el esquema del controlador. Auth, creación y edición usan `z.object()` para descartar propiedades desconocidas; en PUT debe quedar al menos una propiedad editable. Las transiciones de Salud y Reproducción, la vinculación de crías y la evaluación del cruce usan `z.strictObject()` y publican `additionalProperties: false`. Los esquemas de respuesta también son estrictos.
+
+[Reproducción](docs/BREEDING_MODULE.md#contrato-http) registra `BreedingCycle`, `BreedingPage`, `BreedingOffspringResult` y `PedigreeAssessment` en `components.schemas`. El historial y la agenda de partos reutilizan los filtros y paginación del controlador.
 
 Species requiere Bearer en todas sus operaciones. `GET /api/species` devuelve un array de `{ id, name, description }`; POST devuelve 201, detalle y PUT devuelven 200 y DELETE devuelve 204 sin cuerpo. La actualización parcial admite `description: null`. El borrado devuelve 409 si hay animales asociados.
 

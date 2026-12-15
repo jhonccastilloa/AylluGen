@@ -31,9 +31,32 @@ export class AnimalValidator {
 
     await AnimalValidator.validateCommonRules(stores, nextAnimal);
 
+    const birthChanged = nextAnimal.birthDate !== previousAnimal.birthDate;
     if (
-      (nextAnimal.birthDate !== previousAnimal.birthDate ||
-        nextAnimal.exitDate !== previousAnimal.exitDate) &&
+      birthChanged ||
+      nextAnimal.motherId !== previousAnimal.motherId ||
+      nextAnimal.fatherId !== previousAnimal.fatherId
+    ) {
+      const birth = await stores.breeding.findBirth(
+        nextAnimal.userId,
+        nextAnimal.id,
+      );
+      if (
+        birth &&
+        (nextAnimal.motherId !== birth.motherId ||
+          nextAnimal.fatherId !== birth.fatherId ||
+          nextAnimal.birthDate !== birth.birthDate)
+      ) {
+        throw new AnimalError(
+          "ANIMAL_IN_USE",
+          "La fecha de nacimiento y los progenitores deben coincidir con el parto vinculado.",
+        );
+      }
+    }
+    const datesChanged =
+      birthChanged || nextAnimal.exitDate !== previousAnimal.exitDate;
+    if (
+      datesChanged &&
       (await stores.health.hasDateConflict(
         nextAnimal.userId,
         nextAnimal.id,
@@ -44,6 +67,21 @@ export class AnimalValidator {
       throw new AnimalError(
         "ANIMAL_INVALID_DATES",
         "El nacimiento o la salida contradicen las fechas del historial sanitario.",
+      );
+    }
+
+    if (
+      datesChanged &&
+      (await stores.breeding.hasDateConflict(
+        nextAnimal.userId,
+        nextAnimal.id,
+        nextAnimal.birthDate,
+        nextAnimal.exitDate,
+      ))
+    ) {
+      throw new AnimalError(
+        "ANIMAL_INVALID_DATES",
+        "El nacimiento o la salida contradicen el historial reproductivo.",
       );
     }
 

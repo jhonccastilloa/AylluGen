@@ -248,14 +248,28 @@ integration(
           const male = kind === "male" ? target : await animal(owner);
           const female =
             kind === "female" ? target : await animal(owner, { sex: "FEMALE" });
+          if (kind === "offspring") {
+            await update.execute({
+              userId: owner.userId,
+              id: target.id,
+              motherId: female.id,
+              fatherId: male.id,
+              birthDate: "2022-01-01",
+            });
+          }
           await db.breeding.create({
             data: {
               userId: owner.userId,
               maleId: male.id,
               femaleId: female.id,
-              offspringId: kind === "offspring" ? target.id : null,
-              projectedCOI: 0,
-              riskLevel: "GREEN",
+              status: "DELIVERED",
+              outcomeDate: new Date("2022-01-01T00:00:00Z"),
+              liveBirths: 1,
+              stillbirths: 0,
+              offspring:
+                kind === "offspring"
+                  ? { create: { animalId: target.id } }
+                  : undefined,
             },
           });
         }
@@ -274,6 +288,84 @@ integration(
         ).rejects.toMatchObject({ code: "P2003" });
         expect(await repo.hasReferences(owner.userId, target.id)).toBe(true);
         expect(await repo.findById(owner.userId, target.id)).not.toBeNull();
+      },
+    );
+
+    test("rejects conflicts with an existing birth link before the deferred database check", async () => {
+      const owner = await account();
+      const female = await animal(owner, { sex: "FEMALE" });
+      const child = await animal(owner, {
+        motherId: female.id,
+        birthDate: "2024-04-02",
+      });
+      await db.breeding.create({
+        data: {
+          userId: owner.userId,
+          femaleId: female.id,
+          status: "DELIVERED",
+          outcomeDate: new Date("2024-04-02"),
+          liveBirths: 1,
+          stillbirths: 0,
+          offspring: { create: { animalId: child.id } },
+        },
+      });
+      for (const changes of [
+        { motherId: null },
+        { birthDate: "2024-04-01" },
+        { fatherId: (await animal(owner)).id },
+      ]) {
+        await expect(
+          update.execute({ userId: owner.userId, id: child.id, ...changes }),
+        ).rejects.toMatchObject({ code: "ANIMAL_IN_USE" });
+      }
+      await expect(
+        update.execute({
+          userId: owner.userId,
+          id: female.id,
+          status: "SOLD",
+          exitDate: "2024-04-01",
+        }),
+      ).rejects.toMatchObject({ code: "ANIMAL_INVALID_DATES" });
+      await expect(
+        update.execute({ userId: owner.userId, id: child.id, code: "NEW" }),
+      ).resolves.toMatchObject({ code: "NEW" });
+    });
+
+    test.each(["NATURAL", "ARTIFICIAL_INSEMINATION", null] as const)(
+      "checks dates against %s matings in the owner's transaction",
+      async (method) => {
+        const owner = await account();
+        const female = await animal(owner, { sex: "FEMALE" });
+        const male = await animal(owner);
+        await db.breeding.create({
+          data: {
+            userId: owner.userId,
+            femaleId: female.id,
+            maleId: male.id,
+            status: "MATED",
+            matings: { create: { matingDate: new Date("2024-04-01"), method } },
+          },
+        });
+        for (const id of [female.id, male.id]) {
+          await expect(
+            update.execute({
+              userId: owner.userId,
+              id,
+              birthDate: "2024-04-02",
+            }),
+          ).rejects.toMatchObject({ code: "ANIMAL_INVALID_DATES" });
+        }
+        const exit = update.execute({
+          userId: owner.userId,
+          id: male.id,
+          status: "SOLD",
+          exitDate: "2024-03-31",
+        });
+        if (method === "NATURAL")
+          await expect(exit).rejects.toMatchObject({
+            code: "ANIMAL_INVALID_DATES",
+          });
+        else await expect(exit).resolves.toMatchObject({ status: "SOLD" });
       },
     );
 

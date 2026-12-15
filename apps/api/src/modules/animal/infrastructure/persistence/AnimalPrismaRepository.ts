@@ -34,20 +34,24 @@ export class AnimalPrismaRepository implements IAnimalRepository {
     const row = await this.db.animal.findFirst({
       where: { userId, id },
       select: {
+        birthLink: { select: { id: true } },
         _count: {
           select: {
             fatherOf: true,
             motherOf: true,
             healthRecords: true,
             productionRecords: true,
-            breedings: true,
             maleBreedings: true,
             femaleBreedings: true,
           },
         },
       },
     });
-    return row !== null && Object.values(row._count).some((count) => count > 0);
+    return (
+      row !== null &&
+      (Boolean(row.birthLink) ||
+        Object.values(row._count).some((count) => count > 0))
+    );
   }
 
   async hasAncestor(

@@ -1,5 +1,8 @@
 import type { IAnimalRepository } from "@ayllugen/core/animal/domain/ports/AnimalRepository";
 import type { IAnimalUnitOfWork } from "@ayllugen/core/animal/application/ports/AnimalUnitOfWork";
+import type { IPedigreeReader } from "@ayllugen/core/animal/domain/ports/PedigreeReader";
+import type { IBreedingRepository } from "@ayllugen/core/breeding/domain/ports/BreedingRepository";
+import type { IBreedingUnitOfWork } from "@ayllugen/core/breeding/application/ports/BreedingUnitOfWork";
 import type { IHealthRepository } from "@ayllugen/core/health/domain/ports/HealthRepository";
 import type { IHealthUnitOfWork } from "@ayllugen/core/health/application/ports/HealthUnitOfWork";
 import type { IAuthRepository } from "@ayllugen/core/auth/domain/ports/AuthRepository";
@@ -12,9 +15,12 @@ import { UuidIdGenerator } from "@ayllugen/shared/ids/uuid";
 import { prisma } from "@infrastructure/database/prisma/client";
 import type { PrismaClient } from "@infrastructure/database/prisma/generated/client";
 import { AnimalPrismaUnitOfWork } from "../infrastructure/database/AnimalPrismaUnitOfWork";
+import { BreedingPrismaUnitOfWork } from "../infrastructure/database/BreedingPrismaUnitOfWork";
 import { HealthPrismaUnitOfWork } from "../infrastructure/database/HealthPrismaUnitOfWork";
 import { logger } from "../infrastructure/logging/logger";
 import { AnimalPrismaRepository } from "../modules/animal/infrastructure/persistence/AnimalPrismaRepository";
+import { PedigreePrismaReader } from "../modules/animal/infrastructure/persistence/PedigreePrismaReader";
+import { BreedingPrismaRepository } from "../modules/breeding/infrastructure/persistence/BreedingPrismaRepository";
 import { HealthPrismaRepository } from "../modules/health/infrastructure/persistence/HealthPrismaRepository";
 import { AuthPrismaRepository } from "../modules/auth/infrastructure/persistence/AuthPrismaRepository";
 import { BcryptPasswordHasher } from "../modules/auth/infrastructure/security/BcryptPasswordHasher";
@@ -25,6 +31,7 @@ import type { ILogger } from "../shared/logging/Logger";
 
 export interface IRepositories {
   animals: IAnimalRepository;
+  breeding: IBreedingRepository;
   health: IHealthRepository;
   species: ISpecieRepository;
   users: IUserRepository;
@@ -36,6 +43,8 @@ export interface IInfrastructure {
   prisma: PrismaClient;
   repositories: IRepositories;
   animalUnitOfWork: IAnimalUnitOfWork;
+  breedingUnitOfWork: IBreedingUnitOfWork;
+  pedigreeReader: IPedigreeReader;
   healthUnitOfWork: IHealthUnitOfWork;
   idGenerator: IIdGeneratorPort;
   passwords: IPasswordHasher;
@@ -48,6 +57,8 @@ export const buildInfrastructure = (): IInfrastructure => {
     logger,
     prisma,
     animalUnitOfWork: new AnimalPrismaUnitOfWork(prisma),
+    breedingUnitOfWork: new BreedingPrismaUnitOfWork(prisma),
+    pedigreeReader: new PedigreePrismaReader(prisma),
     healthUnitOfWork: new HealthPrismaUnitOfWork(prisma),
     idGenerator: new UuidIdGenerator(),
     passwords: new BcryptPasswordHasher(),
@@ -55,6 +66,7 @@ export const buildInfrastructure = (): IInfrastructure => {
     shutdown: () => prisma.$disconnect(),
     repositories: {
       animals: new AnimalPrismaRepository(prisma),
+      breeding: new BreedingPrismaRepository(prisma),
       health: new HealthPrismaRepository(prisma),
       species: new SpeciePrismaRepository(prisma),
       users: new UserPrismaRepository(prisma),

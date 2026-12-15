@@ -7,7 +7,13 @@ import {
   HEALTH_TYPES,
 } from "@ayllugen/core/health/domain/constants/HealthConstants";
 import {
+  BREEDING_STATUSES,
+  MATING_METHODS,
+} from "@ayllugen/core/breeding/domain/constants/BreedingConstants";
+import {
   AnimalStatus,
+  BreedingStatus,
+  MatingMethod,
   HealthStatus,
   HealthType,
   Sex,
@@ -15,6 +21,12 @@ import {
 
 describe("Domain values and generated Prisma enums", () => {
   test.each([
+    {
+      name: "BreedingStatus",
+      domain: BREEDING_STATUSES,
+      prisma: BreedingStatus,
+    },
+    { name: "MatingMethod", domain: MATING_METHODS, prisma: MatingMethod },
     { name: "Sex", domain: ANIMAL_SEXES, prisma: Sex },
     { name: "AnimalStatus", domain: ANIMAL_STATUSES, prisma: AnimalStatus },
     { name: "HealthType", domain: HEALTH_TYPES, prisma: HealthType },

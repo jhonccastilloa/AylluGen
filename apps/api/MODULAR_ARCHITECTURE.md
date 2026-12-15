@@ -43,7 +43,7 @@ Express → autenticación → SpecieRouter → SpecieController
 - El core contiene reglas y orquestación de negocio; depende de puertos, no de Express, Prisma, Inversify o apps.
 - El repositorio recibe `userId` por operación y aplica el alcance por propietario. No mantiene un usuario configurado permanentemente.
 - `buildInfrastructure` construye los adaptadores y expone repositorios, generador de IDs, hasher y servicio de tokens mediante sus puertos. `buildContainer` recibe esas dependencias y ensambla los casos de uso y controladores al arrancar.
-- Los repositorios reciben el cliente de persistencia por constructor. Species, User, Animal y Salud reciben `PrismaTransaction`. Auth y las unidades de trabajo de Animal y Salud reciben `PrismaClient` porque inician transacciones. `buildInfrastructure` inyecta la instancia Prisma; cada unidad de trabajo construye adaptadores locales con el cliente transaccional.
+- Los repositorios reciben el cliente de persistencia por constructor. Species, User, Animal y Salud reciben `PrismaTransaction`. Auth y las unidades de trabajo de Animal, Salud y Reproducción reciben `PrismaClient` porque inician transacciones. Reproducción admite el cliente raíz para lecturas coherentes o el cliente de la transacción en curso. `buildInfrastructure` inyecta la instancia Prisma; cada unidad de trabajo construye adaptadores locales con el cliente transaccional.
 - Los adaptadores de persistencia seleccionan explícitamente las propiedades de dominio al reconstruir entidades, evitando propagar filas completas mediante spread. Sus métodos públicos declaran los retornos definidos por el puerto, incluido `Promise<Entidad | null>` para búsquedas que pueden no encontrar resultados.
 - Cada controlador recibe un objeto `I<Modulo>UseCases` con propiedades explícitas terminadas en `UseCase`. Todos los controladores se construyen en variables locales antes del retorno del contenedor.
 
@@ -101,7 +101,7 @@ export const animalQuerySchema = paginationSchema.extend({
 });
 ```
 
-El nombre de la colección pertenece al contrato de cada módulo: Animal devuelve `{ animals, total }` y Salud devuelve `{ records, total }`.
+El nombre de la colección pertenece al contrato de cada módulo: Animal devuelve `{ animals, total }`, Salud devuelve `{ records, total }` y Reproducción devuelve `{ cycles, total }`.
 
 ### Contratos de los casos de uso
 
@@ -152,9 +152,9 @@ La migración `20261101010000_species_physical_deletion` termina los borrados l�
 
 Animal está migrado con creación, actualización parcial, consulta con padres directos, listado filtrado/paginado, hijos directos paginados y eliminación física restringida. Sus contratos y decisiones se detallan en [Animal](docs/ANIMAL_MODULE.md). Las rutas y su registro OpenAPI reflejan este alcance.
 
-Las mutaciones usan `IAnimalUnitOfWork.withOwnerTransaction`, que entrega `IAnimalTransaction` con `animals: IAnimalRepository`, `species: ISpecieReader` y `health: IHealthHistoryReader`. Animal importa los lectores de `species/domain/ports/SpecieReader.ts` y `health/domain/ports/HealthHistoryReader.ts` para comprobar una especie propia y detectar conflictos cronológicos.
+Las mutaciones usan `IAnimalUnitOfWork.withOwnerTransaction`, que entrega `IAnimalTransaction` con `animals: IAnimalRepository`, `species: ISpecieReader`, `health: IHealthHistoryReader` y `breeding: IBreedingHistoryReader`. Animal importa los lectores de sus módulos de origen para comprobar la especie, los límites cronológicos y los datos de un parto vinculado.
 
-`AnimalPrismaUnitOfWork` construye `AnimalPrismaRepository`, `SpeciePrismaReader` y `HealthHistoryPrismaReader` con el mismo cliente transaccional. El repositorio de Animal conserva la genealogía y `hasReferences`, una consulta de relaciones entrantes. El detalle y los listados usan directamente el repositorio raíz. La consulta de hijos incluye todos los estados, mientras que el listado general usa activos por defecto.
+`AnimalPrismaUnitOfWork` construye `AnimalPrismaRepository`, `SpeciePrismaReader`, `HealthHistoryPrismaReader` y `BreedingHistoryPrismaReader` con el mismo cliente transaccional. El repositorio de Animal conserva la genealogía y `hasReferences`, una consulta de relaciones entrantes. El detalle y los listados usan directamente el repositorio raíz. La consulta de hijos incluye todos los estados, mientras que el listado general usa activos por defecto.
 
 `AnimalValidator` recibe el contexto local en `validateCreation(stores, animal)` y `validateUpdate(stores, previousAnimal, nextAnimal)`. Estos métodos estáticos coordinan las comprobaciones de especie, unicidad, parentesco, fechas y referencias. Las reglas puras entre animales permanecen en el dominio.
 
@@ -175,7 +175,7 @@ Las unidades de Animal y Salud comparten `withPrismaOwnerTransaction` en `infras
 - Coordinar lecturas, reglas y escrituras que deban ser atómicas con una unidad de trabajo acotada. Los contratos pertenecen a aplicación/core y la implementación administra clientes y bloqueos en infraestructura. No pasar clientes Prisma a casos de uso ni cambiar el cliente de repositorios compartidos.
 - Mantener consultas de lectura eficientes: los listados pueden combinar tablas y devolver proyecciones específicas. El resumen del animal en el historial sanitario no requiere cargar animales uno por uno.
 - La unidad de trabajo no garantiza por sí sola exclusión mutua ni una instantánea estable. Definir aislamiento, bloqueos y protocolo de escritores según las reglas, y comprobarlos con integración real.
-- Animal y Salud tienen unidades de trabajo independientes; Auth conserva operaciones atómicas específicas. Las migraciones posteriores deben evaluar sus necesidades concretas siguiendo este criterio.
+- Animal, Salud y [Reproducción](docs/BREEDING_MODULE.md#persistencia-e-integridad-entre-módulos) tienen unidades de trabajo independientes. Las de Animal y Reproducción reutilizan `buildAnimalTransaction` para construir los adaptadores locales con el cliente de la transacción en curso. Auth conserva operaciones atómicas específicas.
 
 Referencias revisadas para esta decisión:
 
@@ -183,6 +183,22 @@ Referencias revisadas para esta decisión:
 - [Cockburn, arquitectura hexagonal](https://alistair.cockburn.us/hexagonal-architecture): puertos definidos por propósito e independencia de infraestructura; no prescribe un repositorio por tabla.
 - [Cosmic Python, Unit of Work](https://www.cosmicpython.com/book/chapter_06_uow.html): coordinación de repositorios mediante una sesión transaccional común.
 - [Microsoft, diseño de persistencia DDD](https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/infrastructure-persistence-layer-design): repositorios por agregado y consultas de lectura que pueden combinar datos.
+
+### Identidad y fechas de registros sincronizables
+
+Todo registro que se sincronice de forma independiente, incluidos los vínculos que se puedan crear y eliminar sin conexión, tiene un UUID propio y cuatro marcas de tiempo en Prisma:
+
+```prisma
+id              String   @id @default(uuid())
+clientCreatedAt DateTime @default(now())
+clientUpdatedAt DateTime @default(now())
+createdAt       DateTime @default(now())
+updatedAt       DateTime @updatedAt
+```
+
+- Al sincronizar un alta offline, conservar el UUID generado en el dispositivo y las dos fechas del cliente. `clientCreatedAt` es inmutable; `clientUpdatedAt` refleja la última edición local, incluso si ocurrió antes del primer envío. Un reintento conserva el UUID. Recrear un registro eliminado requiere un UUID nuevo para no reutilizar una identidad con marca de eliminación (tombstone).
+- `createdAt` y `updatedAt` registran las escrituras del servidor. Las fechas del cliente son metadatos de persistencia y Sync, no entradas de los casos de uso de negocio. Ninguna de las cuatro sustituye a la fecha del evento, como `matingDate`.
+- Usar versiones del servidor para detectar cambios y conflictos. El reloj del dispositivo no determina el orden de sincronización.
 
 ### Pasos
 
@@ -220,7 +236,8 @@ Los casos de uso de Auth construyen `RefreshTokenEntity.create(...)` con usuario
 En Auth, registro y cambio de contraseña construyen `PlainPassword.create(...)`, un objeto de valor que valida la política antes del hashing. `IPasswordHasher.hash` recibe `PlainPassword`; `verify` recibe un `string` para no aplicar nuevas reglas a credenciales existentes. `UserEntity` conserva únicamente el hash. La representación de texto/JSON de `PlainPassword` está redactada; el adaptador de hashing accede explícitamente a `value`.
 
 - Los módulos anteriores pendientes conservan servicios, Inversify y otras convenciones. User/Auth ya migraron: sus entidades, puertos y casos de uso están en `packages/core/src/user` y `auth`; los adaptadores de la API usan `presentation/http` e `infrastructure`. `AuthRepository` define operaciones atómicas de cuenta/sesiones sin exponer Prisma al core. El antiguo archivo `auth/application/schemas/auth.schema.ts` conserva únicamente la inicialización OpenAPI que todavía importa sync.
-- Species, Animal, Salud, Auth y `/users/me` están montados. La reactivación de los demás módulos forma parte de migraciones posteriores.
+- Species, Animal, Salud, Reproducción, Auth y `/users/me` están montados. La reactivación de los demás módulos forma parte de migraciones posteriores.
+- Reproducción expone [17 operaciones en `/api/breedings`](docs/BREEDING_MODULE.md#contrato-http). Solo mantiene `breeding/application/schemas/breeding.schema.ts` para los campos `projectedCOI` y `riskLevel` del esquema inactivo de Sync. El contrato HTTP usa `breeding/presentation/http/breedingSchema.ts`.
 - Salud retiró servicio, entidad, puerto y adaptadores legacy, junto con sus imports antiguos de Animal. Conserva únicamente `health/application/schemas/health.schema.ts`, porque Sync consume `healthRecordCreateSchema.shape.type`. El contrato activo está en `health/presentation/http/healthSchema.ts`.
 - Animal conserva únicamente contratos legacy que aún importan módulos pendientes: `domain/entities/Animal.ts`, `domain/repositories/IAnimalRepository.ts`, `domain/services/AnimalRules.ts` y `application/schemas/animal.schema.ts`. Sus antiguos servicio, repositorio concreto, controlador y router se retiraron. Sync/mobile requieren una migración posterior al nuevo contrato Animal antes de reactivarse.
 - Conservar las migraciones SQL y sus constraints/triggers. Una reorganización de código no justifica cambiar garantías de persistencia.

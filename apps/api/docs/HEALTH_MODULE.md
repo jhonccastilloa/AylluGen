@@ -342,7 +342,7 @@ Los consumidores de Sync y mobile continúan pendientes de su propia migración.
 
 `modules/health/presentation/http` contiene controlador, DTOs, mapper, esquemas Zod y router. `buildContainer` ensambla los ocho casos de uso y `createRoutes` monta el router autenticado. OpenAPI registra las mismas entradas y respuestas, con fechas de calendario, paginación, acciones explícitas y errores públicos.
 
-Se retiraron servicio, entidad, puerto, repositorio concreto, controlador, router y pruebas del servicio legacy. Salud ya no importa contratos antiguos de Animal. `application/schemas/health.schema.ts` conserva `healthRecordCreateSchema` porque `sync/application/schemas/watermelon.schema.ts` lee su `.shape.type`; no es el contrato HTTP activo. Se eliminaron los demás esquemas y tipos sin consumidores. Los contratos antiguos de Animal todavía tienen consumidores en Producción, Reproducción y Sync.
+Se retiraron servicio, entidad, puerto, repositorio concreto, controlador, router y pruebas del servicio legacy. Salud ya no importa contratos antiguos de Animal. `application/schemas/health.schema.ts` conserva `healthRecordCreateSchema` porque `sync/application/schemas/watermelon.schema.ts` lee su `.shape.type`; no es el contrato HTTP activo. Se eliminaron los demás esquemas y tipos sin consumidores. Los contratos antiguos de Animal todavía tienen consumidores en Producción y Sync.
 
 ## Verificación
 
@@ -356,7 +356,7 @@ pnpm.cmd exec jest tests/unit/application/health.test.ts tests/unit/infrastructu
 
 Resultado: 104 pruebas aprobadas y 12 pruebas de integración omitidas por falta de `HEALTH_TEST_DATABASE_URL`. Build compartido y lint correctos. El typecheck general conserva los errores legacy y no reportó diagnósticos en los archivos de este refactor.
 
-La suite de la unidad de trabajo verifica que el callback espera el bloqueo, ambos adaptadores usan el mismo cliente local, cada operación recibe instancias nuevas, los clientes raíz conservan su independencia y operaciones superpuestas no intercambian clientes. También comprueba propagación de fallos del callback y del commit, y rechazo cuando falta la fila de bloqueo. Son pruebas del contrato del adaptador; rollback y concurrencia reales siguen pendientes de PostgreSQL.
+La suite de la unidad de trabajo verifica que el callback espera el bloqueo, ambos adaptadores usan el mismo cliente local, cada operación recibe instancias nuevas, los clientes raíz conservan su independencia y operaciones superpuestas no intercambian clientes. También comprueba propagación de fallos del callback y del commit, y rechazo cuando falta la fila de bloqueo. Las pruebas de integración verifican rollback y concurrencia en PostgreSQL.
 
 ### HTTP, composición y OpenAPI
 
@@ -408,7 +408,7 @@ La suite `tests/integration/health-schema.test.ts` requiere `HEALTH_TEST_DATABAS
 
 Sus 26 casos cubren limpieza y tombstones, conservación de otros datos, snapshots nuevos, restricciones de estado/textos/fechas, ownership, borrado restrictivo, fechas en ambas direcciones, rollback de snapshots y relojes, constraints inmediatos y concurrencia entre escritores SQL que adquieren el bloqueo de propietario. No es una prueba de futuros casos de uso o endpoints de Salud.
 
-Resultado de la etapa de schema: Prisma válido, cliente generado y build compartido correctos; 38 pruebas focalizadas de Animal aprobadas. Se omitieron 26 pruebas PostgreSQL de Salud y 13 de Animal por falta de sus conexiones aisladas. La migración SQL y sus garantías de persistencia siguen pendientes de ejecución real.
+Verificación posterior con la migración de Reproducción: pasaron las suites de esquema y persistencia de Salud y la de persistencia de Animal en PostgreSQL 17.10 aislado. El despliegue en la base de destino sigue pendiente.
 
 ## Plan de implementación
 
@@ -420,6 +420,4 @@ Resultado de la etapa de schema: Prisma válido, cliente generado y build compar
 - [x] Implementar controlador, DTO mapper, validaciones, rutas, composición y OpenAPI.
 - [x] Retirar servicio y adaptadores antiguos de Salud, adaptar pruebas y eliminar sus imports legacy de Animal.
 - [x] Eliminar contratos que pierdan su último consumidor y actualizar la lista de retirada de Animal.
-- [ ] Verificar reglas, HTTP, persistencia, rollback y concurrencia Salud/Animal con PostgreSQL aislado.
-
-Las pruebas de integración omitidas no acreditarán garantías transaccionales. La implementación debe actualizar este documento con el contrato final y los resultados reales de verificación.
+- [x] Verificar reglas y HTTP con pruebas focalizadas y persistencia, rollback y concurrencia Salud/Animal con PostgreSQL aislado.

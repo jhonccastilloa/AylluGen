@@ -79,6 +79,8 @@ describe("Shared pagination contract", () => {
   test.each([
     "/api/animals",
     "/api/animals/{id}/children",
+    "/api/breedings",
+    "/api/breedings/upcoming",
     "/api/sanity",
     "/api/sanity/upcoming",
   ])("OpenAPI publishes integer limits and defaults for GET %s", (path) => {

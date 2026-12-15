@@ -53,6 +53,7 @@ describe("Animal persistence boundaries", () => {
           return null;
         }),
       },
+      breeding: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const rootRead = jest.fn().mockResolvedValue(null);
     const client = {
@@ -87,6 +88,11 @@ describe("Animal persistence boundaries", () => {
       }),
     );
     expect(rootRead).not.toHaveBeenCalled();
+    expect(transaction.breeding.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: "owner" }),
+      }),
+    );
     await repo.findById("other", "animal");
     expect(rootRead).toHaveBeenCalledWith({
       where: { userId: "other", id: "animal" },
@@ -128,7 +134,6 @@ describe("Animal persistence boundaries", () => {
     "motherOf",
     "healthRecords",
     "productionRecords",
-    "breedings",
     "maleBreedings",
     "femaleBreedings",
   ])("detects the %s reference category", async (relation) => {
@@ -139,10 +144,28 @@ describe("Animal persistence boundaries", () => {
       animal: { findFirst },
     } as unknown as PrismaClient);
     expect(await repo.hasReferences("owner", "animal")).toBe(true);
+    expect(findFirst.mock.calls[0][0].select._count.select[relation]).toBe(
+      true,
+    );
     expect(findFirst.mock.calls[0][0].where).toEqual({
       id: "animal",
       userId: "owner",
     });
+  });
+
+  test("recognizes a birth link as the only reference until unlinked", async () => {
+    const findFirst = jest
+      .fn()
+      .mockResolvedValueOnce({ birthLink: { id: "link" }, _count: {} })
+      .mockResolvedValueOnce({ birthLink: null, _count: {} });
+    const repo = new AnimalPrismaRepository({
+      animal: { findFirst },
+    } as unknown as PrismaClient);
+    expect(await repo.hasReferences("owner", "animal")).toBe(true);
+    expect(findFirst.mock.calls[0][0].select.birthLink).toEqual({
+      select: { id: true },
+    });
+    expect(await repo.hasReferences("owner", "animal")).toBe(false);
   });
 
   test("maps only business fields and scopes update/delete by owner", async () => {
