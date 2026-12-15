@@ -1,3 +1,5 @@
+// Match the entry point: controllers and their schemas load before Swagger.
+import "../../../src/composition/container";
 import { openApiSpec } from "../../../src/infrastructure/openapi";
 
 describe("Published API contract", () => {

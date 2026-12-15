@@ -1,4 +1,3 @@
-import "./extendZod";
 import {
   OpenAPIRegistry,
   OpenApiGeneratorV3,
@@ -11,7 +10,9 @@ import { registerSpeciesRoutes } from "./features/species.openapi";
 import { registerHealthRoutes } from "./features/health.openapi";
 import { config } from "@shared/constants/config";
 
-export function generateOpenApiSpec() {
+type OpenApiSpec = ReturnType<OpenApiGeneratorV3["generateDocument"]>;
+
+export function generateOpenApiSpec(): OpenApiSpec {
   const registry = new OpenAPIRegistry();
 
   const bearerAuth = registry.registerComponent(
@@ -50,4 +51,4 @@ export function generateOpenApiSpec() {
   });
 }
 
-export const openApiSpec = generateOpenApiSpec();
+export const openApiSpec: OpenApiSpec = generateOpenApiSpec();

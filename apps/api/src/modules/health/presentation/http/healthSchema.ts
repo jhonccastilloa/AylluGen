@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 import { ANIMAL_STATUSES } from "@ayllugen/core/animal/domain/constants/AnimalConstants";
 import {
   HEALTH_CANCELLATION_REASON_MAX_LENGTH,

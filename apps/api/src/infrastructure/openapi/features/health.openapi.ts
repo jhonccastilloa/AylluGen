@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import {
   createHealthSchema,

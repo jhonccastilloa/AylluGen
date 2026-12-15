@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 import type { OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { paginationSchema } from "../../../presentation/http/paginationSchema";
 import {
@@ -127,7 +127,7 @@ export function registerAnimalsRoutes(
     security,
     summary: "Eliminar físicamente un animal sin referencias",
     description:
-      "Bloqueado si tiene hijos, Salud, Producción o Reproducción. Para venta/fallecimiento se actualiza el estado y se conserva el historial.",
+      "Bloqueado si tiene hijos o registros asociados. Para venta o fallecimiento se actualiza el estado y se conserva el historial.",
     request: { params },
     responses: { ...errors, 204: { description: "Animal eliminado" } },
   });

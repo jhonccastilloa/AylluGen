@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 import { userResponseSchema } from "../../../user/presentation/http/userSchema";
 
 const dni = z

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 import {
   BREEDING_STATUSES,
   BREEDING_NOTES_MAX_LENGTH,

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 import {
   ANIMAL_IDENTIFIER_MAX_LENGTH,
   ANIMAL_SEXES,

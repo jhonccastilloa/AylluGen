@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@presentation/http/zod";
 
 export const userResponseSchema = z.strictObject({
   id: z.uuid(),
