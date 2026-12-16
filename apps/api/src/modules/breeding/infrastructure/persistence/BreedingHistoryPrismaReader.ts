@@ -6,14 +6,23 @@ import type { PrismaTransaction } from "@infrastructure/database/prisma/client";
 import type { Prisma } from "@infrastructure/database/prisma/generated/client";
 
 export class BreedingHistoryPrismaReader implements IBreedingHistoryReader {
-  constructor(private readonly db: PrismaTransaction) {}
+  constructor(
+    private readonly db: PrismaTransaction,
+    private readonly excludedIds: string[] = [],
+  ) {}
+
+  private scope(userId: string): Prisma.BreedingWhereInput {
+    return this.excludedIds.length
+      ? { userId, id: { notIn: this.excludedIds } }
+      : { userId };
+  }
 
   async findBirth(
     userId: string,
     animalId: string,
   ): Promise<ILinkedBirth | null> {
     const cycle = await this.db.breeding.findFirst({
-      where: { userId, offspring: { some: { animalId } } },
+      where: { ...this.scope(userId), offspring: { some: { animalId } } },
       select: { femaleId: true, maleId: true, outcomeDate: true },
     });
     if (!cycle) return null;
@@ -70,7 +79,7 @@ export class BreedingHistoryPrismaReader implements IBreedingHistoryReader {
     if (!conflicts.length) return false;
     return (
       (await this.db.breeding.findFirst({
-        where: { userId, OR: conflicts },
+        where: { ...this.scope(userId), OR: conflicts },
         select: { id: true },
       })) !== null
     );

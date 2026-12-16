@@ -5,16 +5,17 @@ import type { PrismaClient } from "./prisma/generated/client";
 export async function withPrismaOwnerTransaction<T>(
   client: PrismaClient,
   userId: string,
-  operation: (transaction: PrismaTransaction) => Promise<T>,
+  operation: (transaction: PrismaTransaction, version: bigint) => Promise<T>,
+  options: { timeout?: number } = {},
 ): Promise<T> {
   return client.$transaction(
     async (transaction) => {
-      const owners = await transaction.$queryRaw<{ userId: string }[]>`
-        SELECT "userId" FROM sync_clocks WHERE "userId" = ${userId} FOR UPDATE`;
+      const owners = await transaction.$queryRaw<{ version: bigint }[]>`
+        SELECT version FROM sync_clocks WHERE "userId" = ${userId} FOR UPDATE`;
       if (owners.length !== 1)
         throw new Error("Owner transaction lock is unavailable.");
-      return operation(transaction);
+      return operation(transaction, owners[0].version);
     },
-    { isolationLevel: "ReadCommitted" },
+    { isolationLevel: "ReadCommitted", ...options },
   );
 }

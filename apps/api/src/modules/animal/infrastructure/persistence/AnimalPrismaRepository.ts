@@ -181,7 +181,7 @@ export class AnimalPrismaRepository implements IAnimalRepository {
     };
   }
 
-  private static toEntity(row: Animal): AnimalEntity {
+  static toEntity(row: Animal): AnimalEntity {
     return AnimalEntity.restore({
       id: row.id,
       userId: row.userId,

@@ -17,7 +17,7 @@ const children = {
 
 type CycleRow = Prisma.BreedingGetPayload<{ include: typeof children }>;
 
-function restore(row: CycleRow): BreedingEntity {
+export function restore(row: CycleRow): BreedingEntity {
   return BreedingEntity.restore({
     ...row,
     confirmationDate: row.confirmationDate?.toISOString().slice(0, 10) ?? null,
