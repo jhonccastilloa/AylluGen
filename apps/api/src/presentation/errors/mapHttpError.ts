@@ -1,6 +1,10 @@
 import { JsonWebTokenError, TokenExpiredError } from "jsonwebtoken";
 import { ZodError } from "zod";
 import { DomainError } from "@ayllugen/core/errors/domain";
+import {
+  SyncError,
+  SyncRecordError,
+} from "@ayllugen/core/sync/domain/errors/SyncError";
 import type { DomainErrorKind } from "@ayllugen/core/errors/domain";
 import { UnauthenticatedError } from "./UnauthenticatedError";
 import type { HttpErrorResponse } from "./HttpErrorResponse";
@@ -17,7 +21,14 @@ export function mapHttpError(error: unknown): HttpErrorResponse {
   if (error instanceof DomainError) {
     return {
       statusCode: statusByKind[error.kind],
-      body: { error: error.message, code: error.code },
+      body: {
+        error: error.message,
+        code: error.code,
+        ...((error instanceof SyncError || error instanceof SyncRecordError) &&
+        error.target
+          ? { table: error.target.table, id: error.target.id }
+          : {}),
+      },
     };
   }
 
@@ -54,6 +65,19 @@ export function mapHttpError(error: unknown): HttpErrorResponse {
 
   // Express/body-parser errors: only recognize specific transport failures.
   if (error instanceof Error && "type" in error && "status" in error) {
+    if (
+      error.status === 415 &&
+      (error.type === "encoding.unsupported" ||
+        error.type === "charset.unsupported")
+    ) {
+      return {
+        statusCode: 415,
+        body: {
+          code: "UNSUPPORTED_MEDIA_TYPE",
+          error: "Codificación de solicitud no admitida.",
+        },
+      };
+    }
     if (error.type === "entity.parse.failed" && error.status === 400) {
       return {
         statusCode: 400,
