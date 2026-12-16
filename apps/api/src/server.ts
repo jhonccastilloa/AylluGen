@@ -40,8 +40,6 @@ class App {
       }),
     );
     this.app.use(generalLimiter);
-    this.app.use(express.json());
-    this.app.use(express.urlencoded({ extended: true }));
   }
 
   private initializeRoutes(): void {

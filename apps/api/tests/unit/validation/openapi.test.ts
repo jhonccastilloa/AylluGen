@@ -20,6 +20,8 @@ describe("Published API contract", () => {
       "/api/auth/logout": ["post"],
       "/api/auth/change-password": ["post"],
       "/api/users/me": ["get"],
+      "/api/sync/pull": ["post"],
+      "/api/sync/push": ["post"],
       "/api/species": ["get", "post"],
       "/api/species/{id}": ["delete", "get", "put"],
       "/api/animals": ["get", "post"],
@@ -45,6 +47,103 @@ describe("Published API contract", () => {
       "/api/sanity/{healthRecordId}/complete": ["post"],
       "/api/sanity/{healthRecordId}/cancel": ["post"],
     });
+  });
+
+  test("documents authenticated Pull with a strict request and all six collections", () => {
+    const pull = paths["/api/sync/pull"]?.post;
+    expect(pull?.security).toEqual(bearer);
+    expect(pull?.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: {
+            additionalProperties: false,
+            required: ["lastPulledAt", "schemaVersion", "migration"],
+            properties: {
+              migration: { nullable: true, enum: [null] },
+            },
+          },
+        },
+      },
+    });
+    for (const code of [200, 400, 401, 409, 500])
+      expect(pull?.responses).toHaveProperty(String(code));
+    expect(openApiSpec.components?.schemas?.SyncPullResponse).toMatchObject({
+      additionalProperties: false,
+      properties: {
+        changes: {
+          additionalProperties: false,
+          required: expect.arrayContaining([
+            "species",
+            "animals",
+            "health_records",
+            "breedings",
+            "matings",
+            "breeding_offspring",
+          ]),
+        },
+      },
+    });
+  });
+
+  test("publishes authenticated atomic Push with strict rows, optional collections and no success payload", () => {
+    const push = paths["/api/sync/push"]?.post;
+    expect(push?.security).toEqual(bearer);
+    expect(push?.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/SyncPushRequest" },
+        },
+      },
+    });
+    expect(openApiSpec.components?.schemas?.SyncPushRequest).toMatchObject({
+      required: expect.arrayContaining(["changes", "lastPulledAt"]),
+      additionalProperties: false,
+      properties: {
+        lastPulledAt: { type: "integer", minimum: 0, exclusiveMinimum: true },
+        changes: {
+          additionalProperties: false,
+          properties: {
+            species: {
+              required: ["created", "updated", "deleted"],
+              properties: {
+                created: {
+                  items: {
+                    additionalProperties: false,
+                    required: expect.arrayContaining([
+                      "id",
+                      "created_at",
+                      "updated_at",
+                      "name",
+                      "description",
+                    ]),
+                  },
+                },
+              },
+            },
+            animals: expect.anything(),
+            health_records: expect.anything(),
+            breedings: expect.anything(),
+            matings: expect.anything(),
+            breeding_offspring: expect.anything(),
+          },
+        },
+      },
+    });
+    expect(openApiSpec.components?.schemas?.SyncPushRequest).not.toHaveProperty(
+      "properties.changes.required",
+    );
+    expect(push?.responses?.[204]).toBeDefined();
+    expect(push?.responses?.[204]).not.toHaveProperty("content");
+    for (const code of [400, 401, 404, 409, 413, 415, 429, 500])
+      expect(push?.responses?.[code]).toMatchObject({
+        content: {
+          "application/json": {
+            schema: { $ref: "#/components/schemas/SyncPushError" },
+          },
+        },
+      });
   });
 
   test("allows extra JSON fields in Auth, creation and partial updates", () => {

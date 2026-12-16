@@ -22,6 +22,10 @@ import {
 } from "@ayllugen/core/species/application/use-cases/index";
 import { GetMyAccountUseCase } from "@ayllugen/core/user/application/use-cases/index";
 import {
+  PullSyncUseCase,
+  PushSyncUseCase,
+} from "@ayllugen/core/sync/application/use-cases/index";
+import {
   CreateHealthUseCase,
   UpdateHealthUseCase,
   CompleteHealthUseCase,
@@ -56,6 +60,7 @@ import { AnimalController } from "../modules/animal/presentation/http/AnimalCont
 import { AuthController } from "../modules/auth/presentation/http/AuthController";
 import { SpecieController } from "../modules/specie/presentation/http/SpecieController";
 import { UserController } from "../modules/user/presentation/http/UserController";
+import { SyncController } from "../modules/sync/presentation/http/SyncController";
 import type { IInfrastructure } from "./infrastructure";
 
 export interface IContainer {
@@ -66,6 +71,7 @@ export interface IContainer {
     specie: SpecieController;
     user: UserController;
     auth: AuthController;
+    sync: SyncController;
   };
 }
 
@@ -156,8 +162,14 @@ export const buildContainer = (infrastructure: IInfrastructure): IContainer => {
     getAnimalInbreedingUseCase: new GetAnimalInbreedingUseCase(pedigreeReader),
   });
 
+  const syncController = new SyncController({
+    pullSyncUseCase: new PullSyncUseCase(infrastructure.syncReader),
+    pushSyncUseCase: new PushSyncUseCase(infrastructure.syncUnitOfWork),
+  });
+
   return {
     controllers: {
+      sync: syncController,
       breeding: breedingController,
       animal: animalController,
       health: healthController,

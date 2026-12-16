@@ -12,6 +12,17 @@ function loadConfig(env: NodeJS.ProcessEnv) {
   }
 }
 
+test("defaults Push to 5 MiB and rejects unbounded or fractional sizes at startup", () => {
+  expect(loadConfig({ SYNC_PUSH_LIMIT_MIB: undefined }).syncPushLimitMiB).toBe(
+    5,
+  );
+  expect(loadConfig({ SYNC_PUSH_LIMIT_MIB: "8" }).syncPushLimitMiB).toBe(8);
+  for (const value of ["0", "1.2", "65", "5mb"])
+    expect(() => loadConfig({ SYNC_PUSH_LIMIT_MIB: value })).toThrow(
+      "SYNC_PUSH_LIMIT_MIB",
+    );
+});
+
 test("defaults to 15 minutes of access and 30 days between renewals", () => {
   const config = loadConfig({
     JWT_EXPIRES_IN: undefined,

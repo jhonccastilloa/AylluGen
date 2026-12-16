@@ -24,6 +24,7 @@ const envSchema = z
       .optional(),
     JWT_EXPIRES_IN: tokenLifetime.default("15m"),
     REFRESH_TOKEN_EXPIRES_IN: tokenLifetime.default("30d"),
+    SYNC_PUSH_LIMIT_MIB: z.coerce.number().int().min(1).max(64).default(5),
     LOG_LEVEL: z
       .enum(["error", "warn", "info", "http", "verbose", "debug", "silly"])
       .optional(),
@@ -66,6 +67,7 @@ export const config = {
     parsedEnv.data.REFRESH_TOKEN_SECRET || parsedEnv.data.JWT_SECRET,
   jwtExpiresIn: parsedEnv.data.JWT_EXPIRES_IN,
   refreshTokenExpiresIn: parsedEnv.data.REFRESH_TOKEN_EXPIRES_IN,
+  syncPushLimitMiB: parsedEnv.data.SYNC_PUSH_LIMIT_MIB,
   databaseUrl: parsedEnv.data.DATABASE_URL,
   isProd: parsedEnv.data.NODE_ENV === "production",
   logging: {
