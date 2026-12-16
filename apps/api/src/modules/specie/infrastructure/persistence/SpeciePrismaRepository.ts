@@ -1,10 +1,9 @@
 import { SpecieEntity } from "@ayllugen/core/species/domain/entities/SpecieEntity";
 import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
 import type { PrismaTransaction } from "@infrastructure/database/prisma/client";
+import type { Species } from "@infrastructure/database/prisma/generated/client";
 
-type ISpecieRow = NonNullable<
-  Awaited<ReturnType<PrismaTransaction["species"]["findFirst"]>>
->;
+type ISpecieRow = Pick<Species, "id" | "userId" | "name" | "description">;
 
 export class SpeciePrismaRepository implements ISpecieRepository {
   constructor(private readonly db: PrismaTransaction) {}
@@ -25,12 +24,10 @@ export class SpeciePrismaRepository implements ISpecieRepository {
   }
 
   async findByName(userId: string, name: string): Promise<SpecieEntity | null> {
-    const row = await this.db.species.findFirst({
-      where: {
-        userId,
-        name: { equals: name, mode: "insensitive" },
-      },
-    });
+    // Use the unique index's exact comparison, including literal '%' and '_'.
+    const [row] = await this.db.$queryRaw<ISpecieRow[]>`
+      SELECT id, "userId", name, description FROM species
+      WHERE "userId" = ${userId} AND species_name_key(name) = species_name_key(${name})`;
     return row ? SpeciePrismaRepository.toEntity(row) : null;
   }
 

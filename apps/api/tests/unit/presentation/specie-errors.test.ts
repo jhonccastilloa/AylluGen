@@ -7,6 +7,7 @@ import { DomainError } from "@ayllugen/core/errors/domain";
 import type { DomainErrorKind } from "@ayllugen/core/errors/domain";
 import type { SpecieErrorCode } from "@ayllugen/core/species/domain/errors/SpecieError";
 import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
+import type { ISpecieUnitOfWork } from "@ayllugen/core/species/application/ports/SpecieUnitOfWork";
 import { CreateSpecieUseCase } from "@ayllugen/core/species/application/use-cases/CreateSpecieUseCase";
 import { DeleteSpecieUseCase } from "@ayllugen/core/species/application/use-cases/DeleteSpecieUseCase";
 import { GetSpecieUseCase } from "@ayllugen/core/species/application/use-cases/GetSpecieUseCase";
@@ -131,14 +132,18 @@ describe("Species HTTP error flow", () => {
   };
 
   beforeAll(async () => {
+    const unit: ISpecieUnitOfWork = {
+      withOwnerTransaction: (_, operation) =>
+        operation({ species: repository }),
+    };
     const controller = new SpecieController({
-      createSpecieUseCase: new CreateSpecieUseCase(repository, {
+      createSpecieUseCase: new CreateSpecieUseCase(unit, {
         generate: () => generatedId,
       }),
       getSpecieUseCase: new GetSpecieUseCase(repository),
       listSpecieUseCase: new ListSpecieUseCase(repository),
-      updateSpecieUseCase: new UpdateSpecieUseCase(repository),
-      deleteSpecieUseCase: new DeleteSpecieUseCase(repository),
+      updateSpecieUseCase: new UpdateSpecieUseCase(unit),
+      deleteSpecieUseCase: new DeleteSpecieUseCase(unit),
     });
     const app = express();
     app.use(makeRequestLogger(logger));

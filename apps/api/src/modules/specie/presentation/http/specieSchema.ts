@@ -1,7 +1,11 @@
 import { z } from "@presentation/http/zod";
 
 export const createSpecieSchema = z.object({
-  name: z.string().describe("De 2 a 80 caracteres tras recortar los extremos."),
+  name: z
+    .string()
+    .describe(
+      "De 2 a 80 caracteres tras recortar los extremos. Único por cuenta sin distinguir mayúsculas. Conserva la escritura original.",
+    ),
   description: z
     .string()
     .nullable()

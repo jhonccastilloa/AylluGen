@@ -1,9 +1,14 @@
 import { SpecieEntity } from "@ayllugen/core/species/domain/entities/SpecieEntity";
 import { DeleteSpecieUseCase } from "@ayllugen/core/species/application/use-cases/DeleteSpecieUseCase";
 import type { PrismaTransaction } from "../../../src/infrastructure/database/prisma/client";
+import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
 import { SpeciePrismaRepository } from "../../../src/modules/specie/infrastructure/persistence/SpeciePrismaRepository";
 
 describe("Species physical deletion", () => {
+  const removeSpecie = (species: ISpecieRepository) =>
+    new DeleteSpecieUseCase({
+      withOwnerTransaction: (_, operation) => operation({ species }),
+    }).execute("owner", "specie");
   const row = {
     id: "specie",
     userId: "owner",
@@ -28,9 +33,9 @@ describe("Species physical deletion", () => {
       animal: { count },
     } as unknown as PrismaTransaction);
 
-    await expect(
-      new DeleteSpecieUseCase(repository).execute("owner", "specie"),
-    ).rejects.toMatchObject({ code: "SPECIE_IN_USE" });
+    await expect(removeSpecie(repository)).rejects.toMatchObject({
+      code: "SPECIE_IN_USE",
+    });
     expect(remove).not.toHaveBeenCalled();
   });
 
@@ -46,7 +51,7 @@ describe("Species physical deletion", () => {
       animal: { count: jest.fn().mockResolvedValue(0) },
     } as unknown as PrismaTransaction);
 
-    await new DeleteSpecieUseCase(repository).execute("owner", "specie");
+    await removeSpecie(repository);
     expect(remove).toHaveBeenCalledWith({
       where: { id: "specie", userId: "owner" },
     });

@@ -16,7 +16,10 @@ export function registerSpeciesRoutes(
   const unauthorized = { description: "No autenticado" };
   const invalid = { description: "Entrada inválida o incompleta" };
   const missing = { description: "Especie inexistente o ajena a la cuenta" };
-  const duplicate = { description: "Nombre de especie en uso en la cuenta" };
+  const duplicate = {
+    description:
+      "SPECIE_DUPLICATE: otra especie de la cuenta usa ese nombre, sin distinguir mayúsculas ni espacios exteriores",
+  };
   const specie = {
     description: "Especie de la cuenta autenticada",
     content: { "application/json": { schema: specieResponseSchema } },

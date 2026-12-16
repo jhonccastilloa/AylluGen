@@ -10,6 +10,7 @@ import type { IPasswordHasher } from "@ayllugen/core/auth/domain/ports/PasswordH
 import type { ITokenService } from "@ayllugen/core/auth/domain/ports/TokenService";
 import type { IIdGeneratorPort } from "@ayllugen/core/shared/ports/IdGeneratorPort";
 import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
+import type { ISpecieUnitOfWork } from "@ayllugen/core/species/application/ports/SpecieUnitOfWork";
 import type { IUserRepository } from "@ayllugen/core/user/domain/ports/UserRepository";
 import { UuidIdGenerator } from "@ayllugen/shared/ids/uuid";
 import { prisma } from "@infrastructure/database/prisma/client";
@@ -17,6 +18,7 @@ import type { PrismaClient } from "@infrastructure/database/prisma/generated/cli
 import { AnimalPrismaUnitOfWork } from "../infrastructure/database/AnimalPrismaUnitOfWork";
 import { BreedingPrismaUnitOfWork } from "../infrastructure/database/BreedingPrismaUnitOfWork";
 import { HealthPrismaUnitOfWork } from "../infrastructure/database/HealthPrismaUnitOfWork";
+import { SpeciePrismaUnitOfWork } from "../infrastructure/database/SpeciePrismaUnitOfWork";
 import { createLogger } from "../infrastructure/logging/createLogger";
 import { config } from "../shared/constants/config";
 import { AnimalPrismaRepository } from "../modules/animal/infrastructure/persistence/AnimalPrismaRepository";
@@ -43,6 +45,7 @@ export interface IInfrastructure {
   logger: ILogger;
   prisma: PrismaClient;
   repositories: IRepositories;
+  specieUnitOfWork: ISpecieUnitOfWork;
   animalUnitOfWork: IAnimalUnitOfWork;
   breedingUnitOfWork: IBreedingUnitOfWork;
   pedigreeReader: IPedigreeReader;
@@ -57,6 +60,7 @@ export const buildInfrastructure = (): IInfrastructure => {
   return {
     logger: createLogger(config.logging),
     prisma,
+    specieUnitOfWork: new SpeciePrismaUnitOfWork(prisma),
     animalUnitOfWork: new AnimalPrismaUnitOfWork(prisma),
     breedingUnitOfWork: new BreedingPrismaUnitOfWork(prisma),
     pedigreeReader: new PedigreePrismaReader(prisma),

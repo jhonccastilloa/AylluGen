@@ -219,6 +219,11 @@ describe("Published API contract", () => {
     expect(item?.put?.requestBody).toMatchObject({
       content: { "application/json": { schema: { minProperties: 1 } } },
     });
+    for (const operation of [collection?.post, item?.put]) {
+      expect(operation?.responses[409]).toMatchObject({
+        description: expect.stringContaining("SPECIE_DUPLICATE"),
+      });
+    }
     expect(item?.delete?.responses).toHaveProperty("409");
     expect(item?.delete?.responses).toHaveProperty("204");
     expect(item?.delete?.responses[204]).not.toHaveProperty("content");

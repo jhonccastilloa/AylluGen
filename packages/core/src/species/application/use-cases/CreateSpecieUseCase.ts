@@ -1,7 +1,8 @@
 import type { IIdGeneratorPort } from "../../../shared/ports/IdGeneratorPort";
 import { SpecieEntity } from "../../domain/entities/SpecieEntity";
-import { SpecieError } from "../../domain/errors/SpecieError";
-import type { ISpecieRepository } from "../../domain/ports/SpecieRepository";
+import type { ISpecieUnitOfWork } from "../ports/SpecieUnitOfWork";
+import { SpecieValidator } from "../services/SpecieValidator";
+
 export interface ICreateSpecieInput {
   userId: string;
   name: string;
@@ -9,7 +10,7 @@ export interface ICreateSpecieInput {
 }
 export class CreateSpecieUseCase {
   constructor(
-    private readonly specieRepository: ISpecieRepository,
+    private readonly unitOfWork: ISpecieUnitOfWork,
     private readonly idGenerator: IIdGeneratorPort,
   ) {}
   async execute(input: ICreateSpecieInput): Promise<SpecieEntity> {
@@ -19,16 +20,16 @@ export class CreateSpecieUseCase {
       name: input.name,
       description: input.description ?? null,
     });
-    const existing = await this.specieRepository.findByName(
+    return this.unitOfWork.withOwnerTransaction(
       input.userId,
-      specie.name,
+      async ({ species }) => {
+        await SpecieValidator.requireAvailableName(
+          species,
+          input.userId,
+          specie.name,
+        );
+        return species.create(specie);
+      },
     );
-    if (existing) {
-      throw new SpecieError(
-        "SPECIE_DUPLICATE",
-        "Ya existe una especie con ese nombre.",
-      );
-    }
-    return this.specieRepository.create(specie);
   }
 }

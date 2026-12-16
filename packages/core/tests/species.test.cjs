@@ -34,13 +34,16 @@ function catalog() {
       if (rows.get(id)?.userId === owner) rows.delete(id);
     },
   };
+  const unit = {
+    withOwnerTransaction: (_, operation) => operation({ species: repository }),
+  };
   return {
     used,
-    create: new CreateSpecieUseCase(repository, {
+    create: new CreateSpecieUseCase(unit, {
       generate: () => String(++id),
     }),
-    edit: new UpdateSpecieUseCase(repository),
-    remove: new DeleteSpecieUseCase(repository),
+    edit: new UpdateSpecieUseCase(unit),
+    remove: new DeleteSpecieUseCase(unit),
     get: new GetSpecieUseCase(repository),
     list: new ListSpecieUseCase(repository),
   };

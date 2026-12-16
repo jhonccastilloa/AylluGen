@@ -1,7 +1,7 @@
 import type { PrismaTransaction } from "./prisma/client";
 import type { PrismaClient } from "./prisma/generated/client";
 
-// Animal, Health, Breeding and the database triggers lock the same owner row.
+// Species, Animal, Health, Breeding and the database triggers lock the same owner row.
 export async function withPrismaOwnerTransaction<T>(
   client: PrismaClient,
   userId: string,

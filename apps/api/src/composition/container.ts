@@ -74,16 +74,17 @@ export type IContainerControllers = IContainer["controllers"];
 export const buildContainer = (infrastructure: IInfrastructure): IContainer => {
   const { species, users, auth, animals, health, breeding } =
     infrastructure.repositories;
-  const { breedingUnitOfWork, pedigreeReader } = infrastructure;
+  const { specieUnitOfWork, breedingUnitOfWork, pedigreeReader } =
+    infrastructure;
   const { idGenerator, passwords, tokens, animalUnitOfWork, healthUnitOfWork } =
     infrastructure;
 
   const specieController = new SpecieController({
-    createSpecieUseCase: new CreateSpecieUseCase(species, idGenerator),
-    deleteSpecieUseCase: new DeleteSpecieUseCase(species),
+    createSpecieUseCase: new CreateSpecieUseCase(specieUnitOfWork, idGenerator),
+    deleteSpecieUseCase: new DeleteSpecieUseCase(specieUnitOfWork),
     getSpecieUseCase: new GetSpecieUseCase(species),
     listSpecieUseCase: new ListSpecieUseCase(species),
-    updateSpecieUseCase: new UpdateSpecieUseCase(species),
+    updateSpecieUseCase: new UpdateSpecieUseCase(specieUnitOfWork),
   });
   const userController = new UserController({
     getMyAccountUseCase: new GetMyAccountUseCase(users),

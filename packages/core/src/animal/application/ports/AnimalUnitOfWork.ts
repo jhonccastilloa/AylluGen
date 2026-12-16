@@ -11,7 +11,7 @@ export interface IAnimalTransaction {
 }
 
 export interface IAnimalUnitOfWork {
-  // Acquire the same owner lock as Health and Breeding before any reads. All ports
+  // Acquire the same owner lock as Species, Health and Breeding before any reads. All ports
   // share this transaction only; a rejected callback rolls back the operation.
   withOwnerTransaction<T>(
     userId: string,

@@ -1,6 +1,6 @@
 import { SpecieEntity } from "../../domain/entities/SpecieEntity";
-import { SpecieError } from "../../domain/errors/SpecieError";
-import type { ISpecieRepository } from "../../domain/ports/SpecieRepository";
+import type { ISpecieUnitOfWork } from "../ports/SpecieUnitOfWork";
+import { SpecieValidator } from "../services/SpecieValidator";
 
 export interface IUpdateSpecieInput {
   userId: string;
@@ -9,33 +9,34 @@ export interface IUpdateSpecieInput {
   description?: string | null;
 }
 export class UpdateSpecieUseCase {
-  constructor(private readonly specieRepository: ISpecieRepository) {}
+  constructor(private readonly unitOfWork: ISpecieUnitOfWork) {}
   async execute(input: IUpdateSpecieInput): Promise<SpecieEntity> {
-    const previousSpecie = await this.specieRepository.findById(
+    return this.unitOfWork.withOwnerTransaction(
       input.userId,
-      input.id,
+      async ({ species }) => {
+        const previousSpecie = await SpecieValidator.requireSpecie(
+          species,
+          input.userId,
+          input.id,
+        );
+        const specie = SpecieEntity.create({
+          id: previousSpecie.id,
+          userId: input.userId,
+          name: input.name ?? previousSpecie.name,
+          description:
+            input.description === undefined
+              ? previousSpecie.description
+              : input.description,
+        });
+        if (specie.name !== previousSpecie.name)
+          await SpecieValidator.requireAvailableName(
+            species,
+            input.userId,
+            specie.name,
+            specie.id,
+          );
+        return species.update(specie);
+      },
     );
-    if (!previousSpecie)
-      throw new SpecieError("SPECIE_NOT_FOUND", "Especie no encontrada.");
-    const specie = SpecieEntity.create({
-      id: previousSpecie.id,
-      userId: input.userId,
-      name: input.name ?? previousSpecie.name,
-      description:
-        input.description === undefined
-          ? previousSpecie.description
-          : input.description,
-    });
-    const existing = await this.specieRepository.findByName(
-      input.userId,
-      specie.name,
-    );
-    if (existing && existing.id !== specie.id) {
-      throw new SpecieError(
-        "SPECIE_DUPLICATE",
-        "Ya existe una especie con ese nombre.",
-      );
-    }
-    return this.specieRepository.update(specie);
   }
 }

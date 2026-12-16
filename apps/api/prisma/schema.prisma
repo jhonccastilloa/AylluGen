@@ -88,7 +88,7 @@ model Species {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  @@unique([userId, name])
+  // SQL expression index species_owner_name_key enforces (userId, species_name_key(name)).
   @@index([userId])
   @@map("species")
 }
