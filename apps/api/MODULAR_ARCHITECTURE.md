@@ -2,7 +2,7 @@
 
 ## Dirección y estado actual
 
-Animal, Auth, Breeding, Health, Species y User definen sus reglas y casos de uso en `packages/core`. La API implementa sus adaptadores y los ensambla en `src/composition`. Species ilustra el flujo HTTP y Animal, Salud y Reproducción la coordinación transaccional entre módulos.
+Animal, Auth, Breeding, Health, Species, Sync y User definen sus reglas y casos de uso en `packages/core`. La API implementa sus adaptadores y los ensambla en `src/composition`. Species ilustra el flujo HTTP, Animal, Salud y Reproducción la coordinación transaccional entre módulos y [Sync](docs/SYNC_MODULE.md#consistencia-de-pull) la lectura de cambios en una misma instantánea.
 
 ## Distribución de responsabilidades
 
@@ -41,7 +41,7 @@ Express → autenticación → SpecieRouter → SpecieController
 - El core contiene reglas y orquestación de negocio; depende de puertos, no de Express, Prisma, Inversify o apps.
 - El repositorio recibe `userId` por operación y aplica el alcance por propietario. No mantiene un usuario configurado permanentemente.
 - `buildInfrastructure` construye los adaptadores y expone repositorios, generador de IDs, hasher y servicio de tokens mediante sus puertos. `buildContainer` recibe esas dependencias y ensambla los casos de uso y controladores al arrancar.
-- Los repositorios reciben el cliente de persistencia por constructor. Species, User, Animal y Salud reciben `PrismaTransaction`. Auth y las unidades de trabajo de Animal, Salud y Reproducción reciben `PrismaClient` porque inician transacciones. Reproducción admite el cliente raíz para lecturas coherentes o el cliente de la transacción en curso. `buildInfrastructure` inyecta la instancia Prisma; cada unidad de trabajo construye adaptadores locales con el cliente transaccional.
+- Los repositorios reciben el cliente de persistencia por constructor. Species, User, Animal y Salud reciben `PrismaTransaction`. Auth y las unidades de trabajo de Species, Animal, Salud y Reproducción reciben `PrismaClient` porque inician transacciones. Reproducción admite el cliente raíz para lecturas coherentes o el cliente de la transacción en curso. `buildInfrastructure` inyecta la instancia Prisma; cada unidad de trabajo construye adaptadores locales con el cliente transaccional.
 - Los adaptadores de persistencia seleccionan explícitamente las propiedades de dominio al reconstruir entidades, evitando propagar filas completas mediante spread. Sus métodos públicos declaran los retornos definidos por el puerto, incluido `Promise<Entidad | null>` para búsquedas que pueden no encontrar resultados.
 - Cada controlador recibe un objeto `I<Modulo>UseCases` con propiedades explícitas terminadas en `UseCase`. Todos los controladores se construyen en variables locales antes del retorno del contenedor.
 
@@ -50,7 +50,7 @@ Express → autenticación → SpecieRouter → SpecieController
 - `JwtTokenService`, en `modules/auth/infrastructure/security`, encapsula firma, verificación y validación Zod del payload. Recibe secretos y duraciones por constructor. `tokenService.ts`, en el mismo directorio, construye y exporta una única instancia configurada, compartida por `buildInfrastructure` y el middleware HTTP.
 - `ITokenService` mantiene `issue()` y `verifyRefresh()` como operaciones del core. `buildInfrastructure` expone la instancia compartida mediante ese puerto y los casos de uso la reciben por constructor. `verifyAccess()` pertenece al adaptador y lo utiliza directamente `authMiddleware`.
 - Los routers importan `authMiddleware` directamente. El middleware extrae Bearer y llama a `tokenService.verifyAccess(token)` conservando el contexto de la instancia. `App` y el agregador de rutas reciben los controladores; la autenticación se conecta dentro de los routers. En pruebas, la clase JWT admite configuraciones independientes y el middleware compartido utiliza la configuración de la aplicación o un mock de su módulo.
-- El adaptador distingue access y refresh mediante `tokenUse`, genera un `jti` único por refresh y obtiene su vencimiento del `exp` del token recién emitido. La lectura de `exp` es privada y no sustituye la verificación de tokens recibidos. Las duraciones conservan formatos como `15m` y `7d`.
+- El adaptador firma con HS256, distingue access y refresh mediante `tokenUse`, genera un `jti` único por refresh y exige un `exp` válido. `ITokenIdentity` solo contiene `userId`. Zod valida el formato al arrancar y `jsonwebtoken` interpreta las duraciones directamente (`15m` y `30d` por defecto).
 - `verifyRefresh()` traduce errores JWT a `AuthError` con `INVALID_REFRESH_TOKEN`. Los errores JWT de access llegan al mapper HTTP, conservando `INVALID_TOKEN` y `TOKEN_EXPIRED`.
 - Las pruebas del adaptador están en `tests/unit/infrastructure/jwt-token-service.test.ts`.
 
@@ -136,7 +136,11 @@ Los mensajes técnicos de Prisma no deben convertirse en mensajes públicos de d
 
 Los casos de uso conservan sus errores de negocio específicos. Como respaldo global, `presentation/errors/mapHttpError.ts` traduce errores conocidos de Prisma: `P2002` a 409 `RESOURCE_CONFLICT`, `P2003` a 409 `RELATION_CONFLICT` y `P2025` a 404 `RESOURCE_NOT_FOUND`. Este último puede indicar un registro relacionado requerido, no necesariamente el recurso de la URL. Las respuestas usan mensajes públicos fijos y no exponen mensajes ni metadatos de Prisma. Los demás errores, incluidos fallos de conexión o validación de consultas Prisma, conservan el 500 genérico. Los repositorios no necesitan capturar estas excepciones y el core no depende de Prisma.
 
-## Borrado de Species
+## Catálogo de Species
+
+Las mutaciones reciben `ISpecieUnitOfWork` y las consultas el repositorio raíz. `SpeciePrismaUnitOfWork` comparte el bloqueo por cuenta con Animal. Una edición parcial lee el estado confirmado bajo el bloqueo y conserva campos omitidos. La última escritura confirmada sobre un mismo campo prevalece.
+
+El índice único por cuenta y `SpeciePrismaRepository.findByName` usan `species_name_key`, definida en la migración `20261215000000_species_name_uniqueness`. Ver [reglas, revisión previa y pruebas de Species](docs/SPECIES_MODULE.md).
 
 El borrado es físico y solo se permite si ningún animal del usuario referencia la especie, incluidos vendidos y fallecidos. La clave foránea `Animal.speciesId` conserva `onDelete: Restrict` como garantía de base de datos. El nombre queda disponible al eliminar la fila; una creación posterior recibe un ID nuevo. No existe restauración de especies. El trigger existente mantiene el registro técnico del borrado en `sync_records`.
 
@@ -171,7 +175,7 @@ Las unidades de Animal y Salud comparten `withPrismaOwnerTransaction` en `infras
 - Coordinar lecturas, reglas y escrituras que deban ser atómicas con una unidad de trabajo acotada. Los contratos pertenecen a aplicación/core y la implementación administra clientes y bloqueos en infraestructura. No pasar clientes Prisma a casos de uso ni cambiar el cliente de repositorios compartidos.
 - Mantener consultas de lectura eficientes: los listados pueden combinar tablas y devolver proyecciones específicas. El resumen del animal en el historial sanitario no requiere cargar animales uno por uno.
 - La unidad de trabajo no garantiza por sí sola exclusión mutua ni una instantánea estable. Definir aislamiento, bloqueos y protocolo de escritores según las reglas, y comprobarlos con integración real.
-- Animal, Salud y [Reproducción](docs/BREEDING_MODULE.md#persistencia-e-integridad-entre-módulos) tienen unidades de trabajo independientes. Las de Animal y Reproducción reutilizan `buildAnimalTransaction` para construir los adaptadores locales con el cliente de la transacción en curso. Auth conserva operaciones atómicas específicas.
+- Species, Animal, Salud y [Reproducción](docs/BREEDING_MODULE.md#persistencia-e-integridad-entre-módulos) tienen unidades de trabajo independientes. Las de Animal y Reproducción reutilizan `buildAnimalTransaction` para construir los adaptadores locales con el cliente de la transacción en curso. Auth conserva operaciones atómicas específicas.
 
 Referencias revisadas para esta decisión:
 
@@ -231,12 +235,4 @@ Los casos de uso de Auth construyen `RefreshTokenEntity.create(...)` con usuario
 
 En Auth, registro y cambio de contraseña construyen `PlainPassword.create(...)`, un objeto de valor que valida la política antes del hashing. `IPasswordHasher.hash` recibe `PlainPassword`; `verify` recibe un `string` para no aplicar nuevas reglas a credenciales existentes. `UserEntity` conserva únicamente el hash. La representación de texto/JSON de `PlainPassword` está redactada; el adaptador de hashing accede explícitamente a `value`.
 
-`IAuthRepository` define operaciones atómicas de cuenta y sesiones sin exponer Prisma al core. El adaptador Prisma realiza el alta mediante escritura anidada y coordina los cambios de credenciales y sesiones mediante bloqueo de la cuenta.
-
-## Pendientes explícitos de Species
-
-- Verificar el manejo global de errores de persistencia con PostgreSQL real; las pruebas HTTP actuales simulan errores Prisma.
-- Alinear la búsqueda de nombres sin distinción de mayúsculas con la unicidad de la base.
-- Definir la política ante actualizaciones concurrentes y la garantía del borrado frente a asociaciones de animales.
-
-El mapeo correcto de errores HTTP no garantiza atomicidad ni detección de actualizaciones perdidas. Consultar [README](README.md) para comandos y limitaciones de las verificaciones.
+`IAuthRepository` define operaciones atómicas de cuenta y sesiones sin exponer Prisma al core. El adaptador Prisma realiza el alta mediante escritura anidada y coordina los cambios de credenciales y sesiones mediante bloqueo de la cuenta. Persiste la huella SHA-256 del token de renovación y elimina sesiones vencidas de la cuenta al iniciar sesión. Ver [Auth y User](docs/AUTH_USER_MODULE.md).

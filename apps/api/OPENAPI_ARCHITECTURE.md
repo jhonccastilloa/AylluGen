@@ -6,7 +6,7 @@ Swagger publica las operaciones de negocio montadas bajo `/api`. La referencia e
 
 [El registro central](src/infrastructure/openapi/index.ts) utiliza OpenAPIRegistry y OpenApiGeneratorV3 de `@asteasolutions/zod-to-openapi`. Las definiciones de negocio son Zod; los paths se registran explícitamente.
 
-El índice importa los registros de `src/infrastructure/openapi/features`: `auth.openapi.ts`, `users.openapi.ts`, `animals.openapi.ts`, `breedings.openapi.ts`, `health.openapi.ts` y `species.openapi.ts`.
+El índice importa los registros de `src/infrastructure/openapi/features`: `auth.openapi.ts`, `users.openapi.ts`, `animals.openapi.ts`, `breedings.openapi.ts`, `health.openapi.ts`, `species.openapi.ts` y `sync.openapi.ts`.
 
 Los esquemas HTTP importan `z` de [@presentation/http/zod](src/presentation/http/zod.ts). Este módulo instala la extensión antes de crear esquemas, incluso si los controladores se cargan antes que Swagger. Jest usa la misma inicialización que el servidor.
 
@@ -14,7 +14,9 @@ El servidor importa directamente la especificación de `src/infrastructure/opena
 
 ## Cobertura y límites
 
-La especificación incluye 42 operaciones: Auth (5), cuenta (1), Species (5), Animal (6), Salud (8) y Reproducción (17). [La prueba del contrato publicado](tests/unit/validation/openapi.test.ts) comprueba el inventario de métodos y rutas, la política de campos adicionales y la seguridad y respuestas de Species y Reproducción.
+La especificación incluye 44 operaciones: Auth (5), cuenta (1), Species (5), Animal (6), Salud (8), Reproducción (17) y Sync (2). [La prueba del contrato publicado](tests/unit/validation/openapi.test.ts) comprueba el inventario de métodos y rutas, la política de campos adicionales y la seguridad y respuestas de Species, Reproducción y Sync.
+
+[Sync](docs/SYNC_MODULE.md) publica `POST /api/sync/pull` y `POST /api/sync/push` con Bearer y cuerpo JSON estricto. En Pull v1, `migration` es obligatorio y solo admite `null`. `SyncPullResponse` incluye las seis colecciones y la versión `timestamp`. `SyncPushRequest` requiere `lastPulledAt` positivo y `changes`, donde se pueden omitir colecciones completas. Push devuelve 204 sin cuerpo o `SyncPushError` con el código, mensaje y, cuando corresponde, tabla e ID o detalles de validación.
 
 Marcar los cuerpos obligatorios y reutilizar el esquema del controlador. Auth, creación y edición usan `z.object()` para descartar propiedades desconocidas; en PUT debe quedar al menos una propiedad editable. Las transiciones de Salud y Reproducción, la vinculación de crías y la evaluación del cruce usan `z.strictObject()` y publican `additionalProperties: false`. Los esquemas de respuesta también son estrictos.
 

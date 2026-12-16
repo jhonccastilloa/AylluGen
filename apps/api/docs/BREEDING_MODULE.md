@@ -8,6 +8,8 @@ El [core](../../../packages/core/src/breeding), el [esquema Prisma](../prisma/sc
 
 `rebuildCycle` reconstruye el ciclo desde sus getters y los campos modificados. `changeBreeding` coordina las acciones comunes. `UpdateBreedingUseCase` se encarga de la corrección del padre de las crías vinculadas dentro de la misma transacción.
 
+En [Push](SYNC_MODULE.md#reproducción-en-push) el ciclo, los empadres y los vínculos se sincronizan como registros independientes. El core valida el ciclo resultante completo y su compatibilidad con las fichas de Animal, incluso si se acumularon varias acciones sin conexión.
+
 | Operación             | Casos de uso                                                                      |
 | --------------------- | --------------------------------------------------------------------------------- |
 | Ciclo                 | `CreateBreeding`, `UpdateBreeding`, `DeleteBreeding`                              |
@@ -120,7 +122,7 @@ Un índice único parcial por hembra para `MATED` y `PREGNANT` impide dos ciclos
 
 - **Reinicio aprobado:** la migración elimina todas las filas antiguas de `breedings` con `DELETE` dentro de la transacción. Los datos anteriores no permitían reconstruir ciclos ni cantidades del parto. Se conservan animales, genealogía, demás historiales y marcas de eliminación en `sync_records`. El trigger `sync_track` registra las bajas y avanza el reloj del propietario.
 - **Referencias a crías:** `AnimalPrismaRepository.hasReferences` consulta `birthLink` en lugar de contar referencias al antiguo `offspringId`. Las comprobaciones diferidas validan el estado final de las escrituras desde Animal, el ciclo, los empadres y las vinculaciones. El bloqueo de la cuenta serializa las altas concurrentes de crías.
-- **Propiedad:** los empadres y vínculos conservan sus propias marcas de tiempo y obtienen el propietario a través del ciclo.
+- **Propiedad:** los empadres y vínculos conservan sus propias marcas de tiempo y obtienen el propietario a través del ciclo. [El seguimiento de cambios](SYNC_MODULE.md) registra cada hijo por separado, incluidas las bajas por desvinculación y los empadres eliminados en cascada.
 
 ## Migración `20261214010000_breeding_guards`
 

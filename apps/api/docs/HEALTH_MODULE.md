@@ -83,6 +83,8 @@ Corregir el nacimiento o la salida de Animal debe revalidar las reglas cronológ
 
 Mientras exista cualquier registro sanitario, se mantienen las restricciones de Animal: no se permite su eliminación ni cambiar su especie o sexo.
 
+En [Push](SYNC_MODULE.md#salud-en-push), una intervención puede haberse programado antes de registrar la venta sin conexión. Se comprueba la actividad previa y final del animal y se validan conjuntamente las correcciones y eliminaciones de ambas fichas.
+
 ## Eliminación
 
 Se permite el borrado físico de registros sanitarios para corregir errores, siempre que no existan referencias que impidan eliminarlos. Cancelar expresa que una tarea no se realizó; borrar elimina un registro incorrecto.

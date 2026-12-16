@@ -2,14 +2,85 @@
 
 La primera versión se dirige a pequeños y medianos ganaderos que crían una o varias especies. Cada animal tiene una ficha e historial propios. Quedan fuera los grupos y lotes.
 
-La prioridad es completar la migración del backend. El refactor de la aplicación móvil corresponde a una etapa posterior.
+Primero se define el contrato de sincronización del backend a partir de las reglas de Ayllu y del protocolo público de WatermelonDB. La aplicación móvil se refactorizará por completo en una etapa posterior para consumir ese contrato. Su implementación actual no impone requisitos de compatibilidad.
 
 ## Funcionalidades acordadas
 
-- **Gestión del ganado:** identificar cada animal, consultar su ficha y registrar cambios en su ciclo de vida. Ver [Animal](ANIMAL_MODULE.md).
+- **Cuenta y acceso:** [DNI y contraseña](AUTH_USER_MODULE.md), acceso de 15 minutos y renovación de 30 días desde la última emisión.
+- **Gestión del ganado:** administrar el [catálogo de especies](SPECIES_MODULE.md) de la cuenta, identificar cada animal, consultar su ficha y registrar cambios en su ciclo de vida. Ver [Animal](ANIMAL_MODULE.md).
 - **Genealogía y consanguinidad:** consultar progenitores y descendientes y evaluar el parentesco antes de un cruce.
 - **Salud:** registrar intervenciones por animal, consultar su historial y gestionar la agenda sanitaria. Ver [Salud](HEALTH_MODULE.md).
 - **Reproducción:** llevar el historial individual del ciclo reproductivo, desde el empadre hasta el parto o la pérdida gestacional.
+
+## Alcance del trabajo sin conexión
+
+La primera versión contempla un dispositivo de trabajo por cuenta. Queda fuera del MVP combinar cambios realizados sin conexión desde varios dispositivos de la misma cuenta. Este alcance no limita las sesiones de autenticación.
+
+Tras el primer inicio de sesión y la descarga inicial de los datos de la cuenta, el ganadero debe poder realizar todas las operaciones ganaderas sin internet. La aplicación consulta y guarda los datos en el dispositivo y sincroniza los cambios al recuperar la conexión.
+
+- **Sin conexión:** gestionar especies y animales, consultar genealogías, calcular la consanguinidad, registrar intervenciones sanitarias y ciclos reproductivos, vincular crías y consultar las agendas de salud y partos.
+- **Con conexión:** registrar la cuenta, iniciar o renovar la sesión del servidor, cambiar la contraseña, realizar la descarga inicial y sincronizar los cambios.
+
+Por ejemplo, si el ganadero registra un parto y sus crías sin cobertura, debe poder cerrar y volver a abrir la aplicación y consultar las fichas y su genealogía antes de sincronizar.
+
+### Descarga inicial y sincronización incremental
+
+La descarga inicial incluye todo el historial ganadero de la cuenta, sin límite de antigüedad: especies, animales activos, vendidos y fallecidos, vínculos genealógicos, intervenciones sanitarias, ciclos reproductivos, empadres y vínculos de crías. El dispositivo calcula la consanguinidad a partir de la genealogía local mediante `packages/core`. Los resultados se calculan bajo demanda y no se sincronizan.
+
+Después de la descarga inicial, el dispositivo descarga los cambios posteriores al último Pull completado y envía los cambios locales pendientes de confirmación.
+
+### Sincronización por registros con WatermelonDB
+
+La primera versión adopta el [protocolo estándar de WatermelonDB](https://watermelondb.dev/docs/Sync/Backend). El [contrato de datos de Ayllu](SYNC_MODULE.md#contrato-de-datos-v1) define las seis colecciones y sus campos. Cada registro conserva su UUID entre el dispositivo y el servidor. El backend identifica la cuenta por el token de acceso. La sincronización tiene dos fases, en este orden:
+
+1. **Pull (`pullChanges`):** el servidor recibe `lastPulledAt`, `schemaVersion` y `migration`. Devuelve `{ changes, timestamp }` con una vista coherente de los cambios de la cuenta y una marca de versión del servidor. Si `lastPulledAt` es `null` o `0`, devuelve todos los registros de la cuenta, incluidos los animales vendidos o fallecidos. WatermelonDB guarda la nueva marca al aplicar la descarga completa.
+2. **Push (`pushChanges`):** si hay cambios locales, el dispositivo envía `{ changes, lastPulledAt }` usando la marca del Pull recién completado. El servidor valida y guarda todo el envío en una sola transacción. Solo confirma el éxito después de completar la transacción.
+
+En ambas fases, `changes` agrupa por tabla las altas (`created`), las modificaciones (`updated`) y los identificadores eliminados (`deleted`).
+
+Las acciones intermedias no se transmiten como comandos. Por ejemplo, una vacuna programada y completada antes de sincronizar puede llegar como un único registro `COMPLETED` con las fechas programada y realizada. El backend verifica la propiedad, las reglas de `packages/core`, las relaciones y la compatibilidad con el estado previo. El contrato de sincronización debe contemplar los cambios de estado válidos acumulados sin conexión.
+
+Una programación, reprogramación o apertura de ciclo puede preceder a la venta o al fallecimiento en el mismo periodo sin conexión. Se admite si el animal estaba activo, queda activo o se registró en ese envío, respetando la cronología. Si ya estaba inactivo y sigue inactivo, no se admite esa operación. Esto no impide registrar hechos históricos permitidos. Ver [reglas de Push](SYNC_MODULE.md#reglas-que-dependen-de-varias-filas).
+
+### Interrupciones y reintentos
+
+Si se pierde la conexión o se cierra la aplicación, se conserva el trabajo local sin confirmar. El [cliente estándar](https://watermelondb.dev/docs/Sync/Frontend) recibe todos los cambios del intervalo en una sola respuesta lógica. Una descarga interrumpida se reintenta desde la última marca guardada, sin reanudación por bloques en el MVP. Una descarga completada conserva su marca aunque falle el envío posterior.
+
+- **Descarga inicial:** las funciones ganaderas se habilitan al completar la descarga de la cuenta. Así se evita consultar historiales o calcular parentescos con datos descargados parcialmente.
+- **Sincronizaciones posteriores:** el ganadero puede seguir trabajando con sus datos locales durante la transferencia y ante interrupciones. Los cambios nuevos permanecen pendientes hasta que el servidor confirme su recepción.
+
+### Confirmación y errores del Push
+
+- **Respuesta perdida:** si el servidor guardó los cambios pero el dispositivo no recibió la confirmación, el reintento no debe duplicar registros.
+- **Conflicto de versión:** si un registro enviado cambió en el servidor después del Pull, el servidor rechaza el envío completo. El siguiente intento empieza con otro Pull.
+- **Error de negocio:** si un registro incumple una regla, se revierte todo el Push. El servidor identifica el registro y el motivo para que el ganadero pueda corregirlo. Los cambios locales se conservan y siguen pendientes para el cierre de sesión.
+
+Por ejemplo, si se envían diez animales y uno tiene un código duplicado, el servidor no guarda ninguno de los diez en ese intento. El ganadero corrige únicamente el código indicado y vuelve a sincronizar los cambios pendientes.
+
+### Sincronización automática y manual
+
+La aplicación guarda cada cambio en el dispositivo antes de intentar enviarlo. El ganadero puede seguir trabajando mientras se sincronizan los datos.
+
+- Con conexión, la aplicación sincroniza al abrirse, al recuperar la conectividad y después de guardar altas, modificaciones o eliminaciones.
+- La acción **Sincronizar** permite solicitar un intento inmediato. Si no hay conexión, los cambios quedan pendientes.
+- Si el envío falla por un problema de conexión o se interrumpe, la aplicación conserva los cambios sin confirmar y reintenta automáticamente al recuperar la conexión o al volver a abrirse. Los errores de negocio requieren corregir el dato antes de reenviarlo.
+- Antes de cerrar sesión se aplica la [política de cierre voluntario](#cierre-de-sesión-voluntario). El MVP no requiere sincronización periódica con la aplicación cerrada.
+
+El indicador muestra **Sincronizado** cuando el servidor ha confirmado todos los cambios, **Sincronizando** durante un intento, **Cambios pendientes** cuando quedan cambios por enviar o **Error de sincronización** si falla un intento. La falta de cobertura por sí sola no se considera un error.
+
+### Vencimiento de la sesión sin conexión
+
+En el dispositivo previamente autenticado y con la descarga inicial completa, el ganadero puede seguir consultando y modificando sus datos sin límite de tiempo, aunque venzan ambos tokens. El vencimiento no bloquea el trabajo local ni elimina los cambios pendientes.
+
+Al recuperar la conexión, si la sesión ya no puede renovarse, la aplicación solicita DNI y contraseña. La sincronización se reanuda únicamente al autenticar la misma cuenta (`userId`) que generó los cambios. Si la autenticación falla o corresponde a otra cuenta, los cambios se conservan pendientes y no se envían.
+
+### Cierre de sesión voluntario
+
+- **Con cambios pendientes y conexión:** sincronizar antes de cerrar sesión. Solo continuar cuando el servidor haya confirmado todos los cambios, incluidas las eliminaciones. Si la sincronización falla o queda incompleta, conservar los datos, informar al ganadero y permitirle reintentar.
+- **Con cambios pendientes y sin conexión:** impedir el cierre de sesión y explicar que debe conectarse para guardar los cambios en el servidor. El ganadero puede seguir trabajando sin conexión.
+- **Sin cambios pendientes:** permitir el cierre incluso sin conexión. Si hay conexión, solicitar el cierre de la sesión al servidor. Al cerrar localmente, eliminar las credenciales y los datos de la cuenta del dispositivo.
+
+El siguiente inicio de sesión requiere conexión para descargar los datos de la cuenta autenticada. Cerrar la aplicación o dejar que venzan los tokens no equivale a cerrar sesión voluntariamente.
 
 ## Ciclo reproductivo acordado
 
@@ -112,7 +183,7 @@ Se pueden corregir ciclos abiertos y cerrados sin cambiar la hembra ni modificar
 
 ### Eliminación de ciclos
 
-Se permite eliminar físicamente un ciclo en cualquier estado siempre que no tenga crías vinculadas. Si las tiene, el usuario debe desvincularlas primero. El borrado incluye los empadres y demás registros internos del ciclo. Se conservan las fichas de todos los animales relacionados.
+Se permite eliminar físicamente un ciclo en cualquier estado siempre que no tenga crías vinculadas. Si las tiene, el usuario debe desvincularlas primero. Los empadres se pueden corregir, pero solo se eliminan al borrar su ciclo. Se conservan las fichas de todos los animales relacionados.
 
 ## Evaluación de parentesco y consanguinidad
 
