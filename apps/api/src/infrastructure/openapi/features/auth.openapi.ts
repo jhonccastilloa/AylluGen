@@ -14,7 +14,8 @@ export function registerAuthRoutes(registry: OpenAPIRegistry): void {
     path: "/api/auth/register",
     tags: ["Auth"],
     summary: "Registrar nuevo usuario",
-    description: "Crea un nuevo usuario en el sistema",
+    description:
+      "Registra la cuenta con DNI de ocho dígitos y contraseña e inicia una sesión.",
     request: {
       body: {
         required: true,
@@ -46,7 +47,8 @@ export function registerAuthRoutes(registry: OpenAPIRegistry): void {
     path: "/api/auth/login",
     tags: ["Auth"],
     summary: "Iniciar sesión",
-    description: "Autentica un usuario y retorna tokens de acceso",
+    description:
+      "Autentica con DNI y contraseña. Devuelve la cuenta y tokens de acceso y renovación, con vigencias predeterminadas de 15 minutos y 30 días.",
     request: {
       body: {
         required: true,
@@ -79,7 +81,7 @@ export function registerAuthRoutes(registry: OpenAPIRegistry): void {
     tags: ["Auth"],
     summary: "Refrescar token de acceso",
     description:
-      "Consume el refresh token y devuelve nuevos tokens y la cuenta. El token anterior deja de ser válido.",
+      "Consume el refresh token una sola vez. Devuelve la cuenta y dos tokens nuevos. El plazo de renovación vuelve a empezar (30 días por defecto).",
     request: {
       body: {
         required: true,

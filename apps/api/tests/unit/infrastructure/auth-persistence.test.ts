@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { AuthPrismaRepository } from "../../../src/modules/auth/infrastructure/persistence/AuthPrismaRepository";
 import type { PrismaClient } from "../../../src/infrastructure/database/prisma/generated/client";
 import { UserEntity } from "@ayllugen/core/user/domain/entities/UserEntity";
 import { RefreshTokenEntity } from "@ayllugen/core/auth/domain/entities/RefreshTokenEntity";
 
 describe("Auth persistence atomic operations", () => {
+  const hash = (token: string) =>
+    createHash("sha256").update(token).digest("hex");
   const user = UserEntity.restore({
     id: "owner",
     dni: "12345678",
@@ -50,10 +53,13 @@ describe("Auth persistence atomic operations", () => {
   test("maps a new session to Prisma data after checking credentials", async () => {
     const { tx, repo } = setup();
     expect(await repo.openSession(user, session)).toBe(true);
+    expect(tx.refreshToken.deleteMany).toHaveBeenCalledWith({
+      where: { userId: user.id, expiresAt: { lte: expect.any(Date) } },
+    });
     expect(tx.refreshToken.create).toHaveBeenCalledWith({
       data: {
         userId: "owner",
-        token: "new-refresh",
+        tokenHash: hash("new-refresh"),
         expiresAt: session.expiresAt,
       },
     });
@@ -66,7 +72,7 @@ describe("Auth persistence atomic operations", () => {
     expect(tx.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: {
         userId: "owner",
-        token: "old-refresh",
+        tokenHash: hash("old-refresh"),
         expiresAt: { gt: expect.any(Date) },
       },
     });
@@ -75,7 +81,7 @@ describe("Auth persistence atomic operations", () => {
     expect(tx.refreshToken.create).toHaveBeenCalledWith({
       data: {
         userId: "owner",
-        token: "new-refresh",
+        tokenHash: hash("new-refresh"),
         expiresAt: session.expiresAt,
       },
     });

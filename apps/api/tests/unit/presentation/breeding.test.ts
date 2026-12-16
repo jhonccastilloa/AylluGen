@@ -24,14 +24,8 @@ describe("Breeding HTTP contract with real use cases", () => {
   const other = randomUUID();
   const speciesId = randomUUID();
   const infrastructure = buildInfrastructure();
-  const token = infrastructure.tokens.issue({
-    userId,
-    dni: "12345678",
-  }).accessToken;
-  const foreign = infrastructure.tokens.issue({
-    userId: other,
-    dni: "87654321",
-  }).accessToken;
+  const token = infrastructure.tokens.issue({ userId }).accessToken;
+  const foreign = infrastructure.tokens.issue({ userId: other }).accessToken;
   const matingDate = "2023-10-01";
   const deliveryDate = "2024-02-29";
   let server: Server;

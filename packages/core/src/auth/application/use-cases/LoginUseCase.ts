@@ -25,7 +25,7 @@ export class LoginUseCase {
       !(await this.passwords.verify(input.password, user.passwordHash))
     )
       throw new AuthError("INVALID_CREDENTIALS", "Credenciales inválidas.");
-    const issued = this.tokens.issue({ userId: user.id, dni: user.dni });
+    const issued = this.tokens.issue({ userId: user.id });
     const session = RefreshTokenEntity.create({
       userId: user.id,
       token: issued.refreshToken,

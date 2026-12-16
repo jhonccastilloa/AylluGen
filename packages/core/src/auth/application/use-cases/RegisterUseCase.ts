@@ -35,7 +35,7 @@ export class RegisterUseCase {
       createdAt: now,
       updatedAt: now,
     });
-    const issued = this.tokens.issue({ userId: user.id, dni: user.dni });
+    const issued = this.tokens.issue({ userId: user.id });
     const session = RefreshTokenEntity.create({
       userId: user.id,
       token: issued.refreshToken,

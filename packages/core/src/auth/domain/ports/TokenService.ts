@@ -1,6 +1,5 @@
 export interface ITokenIdentity {
   userId: string;
-  dni: string;
 }
 export interface IIssuedTokens {
   accessToken: string;

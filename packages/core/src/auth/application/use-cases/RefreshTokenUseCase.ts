@@ -19,7 +19,7 @@ export class RefreshTokenUseCase {
         "INVALID_REFRESH_TOKEN",
         "Token de renovación inválido o expirado.",
       );
-    const issued = this.tokens.issue({ userId: user.id, dni: user.dni });
+    const issued = this.tokens.issue({ userId: user.id });
     const session = RefreshTokenEntity.create({
       userId: user.id,
       token: issued.refreshToken,

@@ -17,7 +17,7 @@ export interface IJwtTokenConfig {
 
 const signedPayloadSchema = z.object({
   userId: z.string().min(1),
-  dni: z.string().min(1),
+  exp: z.int().positive().max(8_640_000_000_000),
   tokenUse: z.enum(["access", "refresh"]),
 });
 
@@ -56,9 +56,10 @@ export class JwtTokenService implements ITokenService {
   ): string {
     const refresh = tokenUse === "refresh";
     return jwt.sign(
-      { userId: identity.userId, dni: identity.dni, tokenUse },
+      { userId: identity.userId, tokenUse },
       refresh ? this.settings.jwtRefreshSecret : this.settings.jwtSecret,
       {
+        algorithm: "HS256",
         expiresIn: (refresh
           ? this.settings.refreshTokenExpiresIn
           : this.settings.jwtExpiresIn) as jwt.SignOptions["expiresIn"],
@@ -75,12 +76,12 @@ export class JwtTokenService implements ITokenService {
       tokenUse === "refresh"
         ? this.settings.jwtRefreshSecret
         : this.settings.jwtSecret;
-    const decoded = jwt.verify(token, secret);
+    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
     const result = signedPayloadSchema.safeParse(decoded);
     if (!result.success || result.data.tokenUse !== tokenUse) {
       throw new jwt.JsonWebTokenError("Invalid token payload");
     }
-    return { userId: result.data.userId, dni: result.data.dni };
+    return { userId: result.data.userId };
   }
 
   // Only read expiration from the refresh token just issued by this adapter.

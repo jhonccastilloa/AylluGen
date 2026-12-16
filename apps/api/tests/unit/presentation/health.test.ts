@@ -31,11 +31,8 @@ describe("Health HTTP composition and contract", () => {
   const animalId = randomUUID();
   const foreignAnimalId = randomUUID();
   const tokens = new JwtTokenService(config);
-  const token = tokens.issue({ userId, dni: "12345678" }).accessToken;
-  const otherToken = tokens.issue({
-    userId: otherUserId,
-    dni: "87654321",
-  }).accessToken;
+  const token = tokens.issue({ userId }).accessToken;
+  const otherToken = tokens.issue({ userId: otherUserId }).accessToken;
   let server: Server;
   let base: string;
 

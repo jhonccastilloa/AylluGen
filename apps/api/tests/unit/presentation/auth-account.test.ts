@@ -310,10 +310,7 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
     expect(unknown.status).toBe(401);
     expect(await unknown.json()).toEqual(await incorrect.json());
     expect(incorrect.headers.get("WWW-Authenticate")).toBe("Bearer");
-    const missing = tokens.issue({
-      userId: randomUUID(),
-      dni: "00000000",
-    }).accessToken;
+    const missing = tokens.issue({ userId: randomUUID() }).accessToken;
     expect(
       (
         await fetch(`${base}/users/me`, {

@@ -150,7 +150,7 @@ describe("Species HTTP error flow", () => {
       const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
     });
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/species`;
-    token = tokens.issue({ userId: "owner", dni: "12345678" }).accessToken;
+    token = tokens.issue({ userId: "owner" }).accessToken;
   });
 
   beforeEach(() => jest.clearAllMocks());
@@ -218,7 +218,7 @@ describe("Species HTTP error flow", () => {
     async (kind) => {
       const credential =
         kind === "expired"
-          ? sign({ userId: "owner", dni: "12345678" }, config.jwtSecret, {
+          ? sign({ userId: "owner", tokenUse: "access" }, config.jwtSecret, {
               expiresIn: -1,
             })
           : "invalid.jwt.token";
@@ -236,17 +236,21 @@ describe("Species HTTP error flow", () => {
 
   test.each([
     { dni: "12345678" },
-    { userId: 42, dni: "12345678" },
-    { userId: "", dni: "12345678" },
-    { userId: "owner" },
-    { userId: "owner", dni: 12345678 },
-    { userId: "owner", dni: "" },
+    { userId: 42 },
+    { userId: "" },
+    { userId: null },
+    { userId: [] },
+    { userId: {} },
     "non-object-payload",
   ])("rejects a signed JWT with invalid identity: %j", async (payload) => {
     const credential = sign(
       typeof payload === "string"
         ? payload
-        : { ...payload, tokenUse: "access" },
+        : {
+            ...payload,
+            tokenUse: "access",
+            exp: Math.floor(Date.now() / 1000) + 60,
+          },
       config.jwtSecret,
     );
     const response = await fetch(baseUrl, {
@@ -261,10 +265,9 @@ describe("Species HTTP error flow", () => {
   test.each([undefined, "refresh"])(
     "rejects a signed token with the wrong access purpose: %s",
     async (tokenUse) => {
-      const credential = sign(
-        { userId: "owner", dni: "12345678", tokenUse },
-        config.jwtSecret,
-      );
+      const credential = sign({ userId: "owner", tokenUse }, config.jwtSecret, {
+        expiresIn: 60,
+      });
       const response = await fetch(baseUrl, {
         headers: { Authorization: `Bearer ${credential}` },
       });

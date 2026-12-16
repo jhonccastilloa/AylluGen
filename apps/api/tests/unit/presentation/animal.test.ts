@@ -30,11 +30,8 @@ describe("Animal HTTP and business rules", () => {
   const speciesId = randomUUID();
   const otherSpeciesId = randomUUID();
   const tokens = new JwtTokenService(config);
-  const token = tokens.issue({ userId: owner, dni: "12345678" }).accessToken;
-  const otherToken = tokens.issue({
-    userId: other,
-    dni: "87654321",
-  }).accessToken;
+  const token = tokens.issue({ userId: owner }).accessToken;
+  const otherToken = tokens.issue({ userId: other }).accessToken;
   let server: Server;
   let base: string;
   beforeAll(async () => {
