@@ -30,7 +30,15 @@ export class AnimalValidator {
     }
 
     await AnimalValidator.validateCommonRules(stores, nextAnimal);
+    await AnimalValidator.validateHistory(stores, previousAnimal, nextAnimal);
+    await AnimalValidator.validateLineage(stores, previousAnimal, nextAnimal);
+  }
 
+  static async validateHistory(
+    stores: Pick<IAnimalTransaction, "health" | "breeding">,
+    previousAnimal: AnimalEntity,
+    nextAnimal: AnimalEntity,
+  ): Promise<void> {
     const birthChanged = nextAnimal.birthDate !== previousAnimal.birthDate;
     if (
       birthChanged ||
@@ -84,7 +92,13 @@ export class AnimalValidator {
         "El nacimiento o la salida contradicen el historial reproductivo.",
       );
     }
+  }
 
+  private static async validateLineage(
+    stores: IAnimalTransaction,
+    previousAnimal: AnimalEntity,
+    nextAnimal: AnimalEntity,
+  ): Promise<void> {
     const parents: [string | null, string | null][] = [
       [previousAnimal.fatherId, nextAnimal.fatherId],
       [previousAnimal.motherId, nextAnimal.motherId],

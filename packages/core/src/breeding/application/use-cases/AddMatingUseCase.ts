@@ -2,7 +2,7 @@ import type { IIdGeneratorPort } from "../../../shared/ports/IdGeneratorPort";
 import type { MatingMethod } from "../../domain/constants/BreedingConstants";
 import type { BreedingEntity } from "../../domain/entities/BreedingEntity";
 import { MatingEntity } from "../../domain/entities/MatingEntity";
-import { BreedingError } from "../../domain/errors/BreedingError";
+import { requireAcceptsMating } from "../../domain/services/BreedingRules";
 import type { IBreedingUnitOfWork } from "../ports/BreedingUnitOfWork";
 import { changeBreeding } from "../services/changeBreeding";
 
@@ -21,11 +21,7 @@ export class AddMatingUseCase {
   ) {}
   async execute(input: IAddMatingInput): Promise<BreedingEntity> {
     return changeBreeding(this.unit, input, (cycle, now) => {
-      if (cycle.status !== "MATED")
-        throw new BreedingError(
-          "BREEDING_INVALID_STATE",
-          "El ciclo ya no admite nuevos empadres.",
-        );
+      requireAcceptsMating(cycle);
       const mating = MatingEntity.create({
         id: this.ids.generate(),
         breedingId: cycle.id,

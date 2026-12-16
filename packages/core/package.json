@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "exports": {
+    "./sync/*": {
+      "types": "./dist/sync/*.d.ts",
+      "default": "./dist/sync/*.js"
+    },
     "./breeding/*": {
       "types": "./dist/breeding/*.d.ts",
       "default": "./dist/breeding/*.js"
@@ -42,6 +46,9 @@
   },
   "typesVersions": {
     "*": {
+      "sync/*": [
+        "dist/sync/*"
+      ],
       "breeding/*": [
         "dist/breeding/*"
       ],

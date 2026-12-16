@@ -3,6 +3,7 @@ import type {
   IBreedingProps,
 } from "../../domain/entities/BreedingEntity";
 import { BreedingError } from "../../domain/errors/BreedingError";
+import { validateLinkedDeliveryCorrection } from "../../domain/services/BreedingRules";
 import type { IBreedingUnitOfWork } from "../ports/BreedingUnitOfWork";
 import { BreedingValidator } from "../services/BreedingValidator";
 import { rebuildCycle } from "../services/changeBreeding";
@@ -65,18 +66,9 @@ export class UpdateBreedingUseCase {
     input: IUpdateBreedingInput,
   ): Partial<IBreedingProps> {
     const changes: Partial<IBreedingProps> = {};
-    if (input.maleId !== undefined) {
-      if (
-        cycle.offspring.length &&
-        cycle.maleId !== null &&
-        input.maleId !== cycle.maleId
-      )
-        throw new BreedingError(
-          "BREEDING_OFFSPRING_CONFLICT",
-          "El macho registrado es el padre de las crías vinculadas.",
-        );
-      changes.maleId = input.maleId;
-    }
+    if (cycle.offspring.length)
+      validateLinkedDeliveryCorrection(cycle, input.maleId, input.outcomeDate);
+    if (input.maleId !== undefined) changes.maleId = input.maleId;
     if (
       input.confirmationDate !== undefined ||
       input.confirmationNotes !== undefined
@@ -105,14 +97,8 @@ export class UpdateBreedingUseCase {
           "BREEDING_INVALID_STATE",
           "El ciclo aún no tiene resultado.",
         );
-      if (input.outcomeDate !== undefined) {
-        if (input.outcomeDate !== cycle.outcomeDate && cycle.offspring.length)
-          throw new BreedingError(
-            "BREEDING_LINKED_OFFSPRING",
-            "Desvincula las crías antes de corregir la fecha del parto.",
-          );
+      if (input.outcomeDate !== undefined)
         changes.outcomeDate = input.outcomeDate;
-      }
       if (input.outcomeNotes !== undefined)
         changes.outcomeNotes = input.outcomeNotes;
     }

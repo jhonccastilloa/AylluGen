@@ -32,7 +32,9 @@ export function requireActiveHealthAnimal(animal: IAnimalSummary): void {
   }
 }
 
-export function requireScheduledHealth(record: HealthEntity): void {
+export function requireScheduledHealth(
+  record: Pick<HealthEntity, "status">,
+): void {
   if (record.status !== "SCHEDULED") {
     throw new HealthError(
       "HEALTH_INVALID_STATE",

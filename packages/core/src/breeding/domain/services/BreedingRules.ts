@@ -112,6 +112,50 @@ export function requireActiveFemale(female: AnimalEntity): void {
     );
 }
 
+export function requireAcceptsMating(cycle: BreedingEntity): void {
+  if (cycle.status !== "MATED")
+    throw new BreedingError(
+      "BREEDING_INVALID_STATE",
+      "El ciclo ya no admite nuevos empadres.",
+    );
+}
+
+// Several events may have occurred since the previous state. Corrections do
+// not erase a confirmation, add one after closure or reopen a closed cycle.
+export function validateCycleProgress(
+  previous: BreedingEntity,
+  next: BreedingEntity,
+): void {
+  if (
+    (!previous.isOpen &&
+      (previous.status !== next.status ||
+        previous.expectedDeliveryDate !== next.expectedDeliveryDate)) ||
+    (previous.status !== "MATED" &&
+      (previous.confirmationDate === null) !== (next.confirmationDate === null))
+  )
+    throw new BreedingError(
+      "BREEDING_INVALID_STATE",
+      "La corrección contradice las etapas ya registradas del ciclo.",
+    );
+}
+
+export function validateLinkedDeliveryCorrection(
+  cycle: BreedingEntity,
+  maleId: string | null | undefined,
+  outcomeDate: string | undefined,
+): void {
+  if (maleId !== undefined && cycle.maleId !== null && cycle.maleId !== maleId)
+    throw new BreedingError(
+      "BREEDING_OFFSPRING_CONFLICT",
+      "El macho registrado es el padre de las crías vinculadas.",
+    );
+  if (outcomeDate !== undefined && cycle.outcomeDate !== outcomeDate)
+    throw new BreedingError(
+      "BREEDING_LINKED_OFFSPRING",
+      "Desvincula las crías antes de corregir la fecha del parto.",
+    );
+}
+
 export function validateParents(
   c: BreedingEntity,
   female: AnimalEntity,
