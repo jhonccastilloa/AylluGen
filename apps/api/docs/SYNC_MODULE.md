@@ -44,7 +44,7 @@ Tras aplicar el Pull, enviar `{ lastPulledAt, changes }` con la marca positiva r
 
 ### Forma de los cambios
 
-Cada colección incluida tiene las tres listas `created`, `updated` y `deleted`. Las dos primeras contienen filas completas con los mismos campos. La tercera solo admite IDs, incluso para eliminar un vínculo. Un ID puede aparecer una sola vez por colección entre las tres listas. El orden de las listas no representa el orden de ejecución de las acciones del ganadero.
+Cada colección incluida tiene las tres listas `created`, `updated` y `deleted`. En **Pull**, `created` siempre está vacía y `updated` contiene las filas completas, tanto nuevas como editadas. En **Push**, se aceptan filas completas en `created` y en `updated`. En ambas direcciones, `deleted` solo admite IDs, incluso para eliminar un vínculo. Un ID puede aparecer una sola vez por colección entre las tres listas. El orden de las listas no representa el orden de ejecución de las acciones del ganadero.
 
 ```json
 {
@@ -56,6 +56,25 @@ Cada colección incluida tiene las tres listas `created`, `updated` y `deleted`.
 
 En `breeding_offspring`, este ejemplo elimina el vínculo del parto. No elimina la ficha de la cría ni sus progenitores.
 
+### Reconciliación con WatermelonDB
+
+El cliente debe activar `sendCreatedAsUpdated` y entregar directamente la respuesta de Pull a WatermelonDB, tanto en la descarga inicial como en las incrementales:
+
+```ts
+import { synchronize } from "@nozbe/watermelondb/sync";
+
+await synchronize({
+  database,
+  sendCreatedAsUpdated: true,
+  pullChanges: pullV1,
+  pushChanges: pushV1,
+});
+```
+
+`pullV1` envía la solicitud autenticada, completando con `null` la marca inicial y la migración si faltan, y devuelve la respuesta HTTP v1 validada. `pushV1` solo resuelve al recibir el 204. Ambos deben propagar los errores.
+
+Como Push no adelanta la marca de Pull, el dispositivo puede descargar una ficha que acaba de subir y que ya eliminó localmente. Recibirla en `created` haría que WatermelonDB 0.28.0 la recreara. Al recibirla en `updated`, conserva la baja pendiente y la envía en el siguiente Push. Las fichas que aún no existen localmente se crean de forma normal.
+
 ### Campos de cada fila
 
 Los nombres del protocolo son `camelCase` para los parámetros de sincronización y `snake_case` para las tablas y sus columnas. Los siguientes campos son obligatorios en todas las altas y modificaciones:
@@ -66,7 +85,7 @@ Los nombres del protocolo son `camelCase` para los parámetros de sincronizació
 | `created_at` | Entero, milisegundos Unix | `clientCreatedAt`, inmutable tras el alta  |
 | `updated_at` | Entero, milisegundos Unix | `clientUpdatedAt`, última edición local    |
 
-Las marcas del dispositivo admiten los años 0001 a 9999. No determinan conflictos. `createdAt` y `updatedAt` de PostgreSQL son datos de auditoría del servidor. Los identificadores y referencias se conservan literalmente, incluidos los GUID del [catálogo histórico](../prisma/migrations/20260210162000_species_catalog/migration.sql) sin bits de versión RFC. Las altas nuevas usan UUID generados en el dispositivo.
+Las marcas del dispositivo admiten los años 0001 a 9999. No determinan conflictos. `createdAt` y `updatedAt` de PostgreSQL son datos de auditoría del servidor. REST y Sync validan los identificadores y referencias con `z.uuid()`, incluidos los IDs de `deleted`. Las altas locales usan UUID generados en el dispositivo y se conservan literalmente al sincronizar. El [MVP](MVP.md) empieza con una base nueva, sin importar los identificadores del catálogo de pruebas anterior.
 
 Además de esos tres campos, cada tabla contiene exactamente las siguientes columnas. `?` significa **admite `null`**, no que pueda omitirse. Las fechas de negocio son cadenas de calendario `YYYY-MM-DD`, sin hora ni conversión de zona. Los campos `*_id` son referencias por UUID.
 
@@ -87,15 +106,17 @@ Los identificadores de animales, textos, estados, métodos y cantidades respetan
 
 ## Qué se conserva y por qué
 
+**Decisión para el MVP:** conservar en `sync_records.data` una copia JSONB del último estado de cada registro vigente. Así Pull obtiene los cambios de las seis colecciones en una sola consulta de registros y Push puede comparar las filas recibidas con el estado anterior. Aceptamos el coste de almacenamiento adicional para simplificar ambas lecturas. Al editar se reemplaza la copia; al eliminar se conserva la marca de baja con `data = NULL`.
+
 | Componente                           | Responsabilidad                                                                                                                                                                                                       |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sync_clocks`                        | Una versión por cuenta, desde 1 hasta `Number.MAX_SAFE_INTEGER`. La misma fila serializa las escrituras de Species, Animal, Health y Breeding. Su incremento se revierte si falla la transacción.                     |
-| `sync_records`                       | Una fila por tabla e ID, con propietario, versión de creación, última versión y estado actual. Varias ediciones antes de descargar producen un único cambio.                                                          |
+| `sync_records`                       | Una fila por tabla e ID, con propietario, última versión y estado actual. Varias ediciones antes de descargar producen un único cambio.                                                                               |
 | `deleted`                            | Al eliminar, se conserva la identidad y su versión, con `data = NULL`. El dispositivo puede llevar tiempo desconectado: no se purgan estas marcas por antigüedad.                                                     |
 | `data`                               | Copia interna del último registro para consultar cambios sin buscar cada ficha por separado. Contiene campos de persistencia: el adaptador de salida debe seleccionar y convertir explícitamente los campos públicos. |
 | `clientCreatedAt`, `clientUpdatedAt` | Fechas del dispositivo. La primera se conserva y la segunda puede cambiar. Ninguna determina el orden de los cambios del servidor.                                                                                    |
 | `createdAt`, `updatedAt`             | Fechas de auditoría asignadas por PostgreSQL. Las fechas de negocio, como `matingDate`, siguen siendo fechas de calendario.                                                                                           |
-| `sync_receipts`                      | Tabla heredada sin consumidores activos. El protocolo no exige un recibo por operación. Revisar su retirada al comprobar la idempotencia del Push; conservar los datos existentes mientras tanto.                     |
+| `changedAt`                          | Fecha del último cambio para diagnóstico, incluso tras una eliminación. El cursor usa `version`.                                                                                                                      |
 
 `sync_assert_relationships` y los triggers de Salud y Reproducción protegen propiedad, genealogía y cronología también en las escrituras REST. El nombre de estas funciones no implica que se puedan retirar junto con un adaptador de sincronización.
 
@@ -108,20 +129,36 @@ La [migración de seguimiento](../prisma/migrations/20261215020000_sync_tracking
 - Si la cuenta existe pero falta su reloj, también se rechazan los borrados. Si una transacción fuerza las restricciones a modo inmediato y sigue escribiendo, se invalida la comprobación anterior de relaciones.
 - Antes de migrar se comprueba que cada usuario tenga reloj y que las copias activas de las cuatro tablas principales correspondan a las filas reales. Una discrepancia detiene la migración para revisión. La comprobación y la carga inicial de hijos se ejecutan bloqueando las escrituras de las tablas implicadas.
 
+### Retirada de metadatos obsoletos
+
+La [migración de simplificación](../prisma/migrations/20261217000000_simplify_sync_tracking/migration.sql) actualiza el trigger y retira `sync_records.createdVersion` y la tabla `sync_receipts`. Conserva los relojes, versiones actuales, copias JSONB, fechas `changedAt` y marcas de eliminación. Pull solo necesita la última versión de cada registro.
+
+Antes de actualizar una base que ya tiene el seguimiento antiguo, comprobar en el esquema de destino:
+
+```sql
+SELECT count(*) AS recibos FROM sync_receipts;
+SELECT count(*) AS versiones_invalidas FROM sync_records
+WHERE "createdVersion" < 1 OR "createdVersion" > version;
+```
+
+Ambos resultados deben ser cero. Si hay recibos, revisar su contenido y acordar su conservación antes de proceder. La migración repite las comprobaciones bajo bloqueo y aborta la transacción si alguna falla. [La prueba de migración](../tests/integration/sync-tracking.test.ts) verifica que un recibo existente sobrevive al intento fallido. Detener la API anterior antes de migrar: su lector todavía solicita la columna retirada.
+
 ## Consistencia de Pull
 
 [SyncPrismaReader](../src/modules/sync/infrastructure/persistence/SyncPrismaReader.ts) lee el reloj y los registros de las seis colecciones de la cuenta autenticada en una misma transacción `RepeatableRead`. Una escritura confirmada entre ambas consultas se verá en el siguiente Pull. Así, la marca nunca avanza más allá de los datos leídos.
 
 [PullSyncUseCase](../../../packages/core/src/sync/application/use-cases/PullSyncUseCase.ts) clasifica los cambios:
 
-- Inicial (`lastPulledAt` nulo o cero): todas las filas existentes en `created`, incluidos los animales vendidos o fallecidos y su historial. Se omiten las eliminaciones anteriores.
-- Incremental (`lastPulledAt < version <= timestamp`): solo el ID en `deleted` para una eliminación. Una fila existente va en `created` si `createdVersion > lastPulledAt`, incluso si se volvió a editar; en caso contrario va en `updated`.
+- Inicial (`lastPulledAt` nulo o cero): todas las filas existentes en `updated`, incluidos los animales vendidos o fallecidos y su historial. Se omiten las eliminaciones anteriores.
+- Incremental (`lastPulledAt < version <= timestamp`): última versión de cada ficha vigente afectada en `updated` y solo el ID en `deleted` para una eliminación.
 
 [SyncDtoMapper](../src/modules/sync/presentation/http/SyncDtoMapper.ts) selecciona los campos públicos y valida la respuesta completa. Las marcas del dispositivo almacenadas sin zona se interpretan como UTC. Las fechas de calendario se conservan literalmente. El JSON interno, las versiones por fila y los datos de auditoría quedan fuera de la respuesta.
 
 ## Diseño acordado para Push
 
 El [MVP](MVP.md#confirmación-y-errores-del-push) exige confirmar o revertir el envío entero. WatermelonDB transmite el resultado acumulado de las ediciones, sin indicar en qué orden se hicieron.
+
+REST y Push comparten las reglas para detectar cambios de sexo o especie, reconocer programaciones y reprogramaciones sanitarias, comparar la ficha de una cría con el parto y exigir la desvinculación de las crías antes de borrar un ciclo. Los tres planificadores de Push aplican esas reglas al conjunto final de registros y ordenan las escrituras. Si una validación ya identificó la fila responsable, las validaciones externas conservan su tabla e ID.
 
 ### Una transacción por envío
 
@@ -144,7 +181,7 @@ Rechazar un cursor futuro con `SYNC_CURSOR_AHEAD`. Para un cursor válido compar
 | Baja de un registro ya ausente                     | Ignorarla sin modificar el reloj.                                                                                                                      |
 | Identidad o referencia ajena                       | Nunca escribir sobre otra cuenta ni revelar sus datos. Tratar referencias ajenas como inexistentes y rechazar altas con IDs no disponibles.            |
 
-Si se pierde el 204, el siguiente Pull incluye lo que ya se confirmó. La prueba HTTP de reenvío idéntico verifica tanto las filas como el reloj para las seis colecciones. Este flujo no depende de `sync_receipts`; su posible retirada requiere una decisión independiente.
+Si se pierde el 204, el siguiente Pull incluye lo que ya se confirmó. La prueba HTTP de reenvío idéntico verifica tanto las filas como el reloj para las seis colecciones. Los reintentos se resuelven por identidad, versión y contenido del registro.
 
 ### Species y Animal en Push
 
@@ -152,8 +189,8 @@ Si se pierde el 204, el siguiente Pull incluye lo que ya se confirmó. La prueba
 
 - [SyncPrismaLivestock](../src/modules/sync/infrastructure/persistence/SyncPrismaLivestock.ts) calcula las claves de nombres mediante `species_name_key` de PostgreSQL. Carga por cuenta las fichas afectadas, los titulares actuales de códigos y crotales, los descendientes directos, los antepasados de los progenitores propuestos y las fichas de especies que se quieren borrar.
 - El core aplica los cambios sobre esa vista. Comprueba unicidad, especies, sexo y cronología de los progenitores, incluidos los hijos ya registrados. Recorre la genealogía resultante sin límite de generaciones para detectar ciclos entre fichas nuevas o existentes. Este control es independiente del cálculo de consanguinidad.
-- Un cambio de sexo o especie y el borrado de una ficha requieren que se hayan liberado sus referencias previas. Se conserva la protección de Producción histórica. `AnimalValidator.validateHistory` comparte con REST las comprobaciones de fechas y del parto vinculado sobre el historial no reemplazado por el envío.
-- Primero se guardan especies y luego animales, con los progenitores antes que las crías. Las bajas se aplican después de liberar referencias, primero los hijos y al final las especies. Para intercambiar valores sujetos a índices únicos inmediatos se asignan claves temporales solo a los titulares que ceden su valor a otra fila. Todo ocurre bajo el mismo bloqueo. Los triggers pueden consumir versiones intermedias, pero Pull solo ve el resultado confirmado y cada fila conserva su versión de creación.
+- Un cambio de sexo o especie y el borrado de una ficha requieren que se hayan liberado sus referencias previas. Si un progenitor pasa de padre a madre o viceversa, se valida el nuevo vínculo. Si otra cría lo conserva en el rol anterior, se rechaza la corrección. Se conserva la protección de Producción histórica. `AnimalValidator.validateHistory` comparte con REST las comprobaciones de fechas y del parto vinculado sobre el historial no reemplazado por el envío.
+- Primero se guardan especies y luego animales, con los progenitores antes que las crías. Las bajas se aplican después de liberar referencias, primero los hijos y al final las especies. Para intercambiar valores sujetos a índices únicos inmediatos se asignan claves temporales solo a los titulares que ceden su valor a otra fila. Todo ocurre bajo el mismo bloqueo. Los triggers pueden consumir versiones intermedias, pero Pull solo ve el resultado confirmado.
 
 ### Salud en Push
 
@@ -170,6 +207,7 @@ Si se pierde el 204, el siguiente Pull incluye lo que ya se confirmó. La prueba
 
 - **Etapas:** desde `MATED` se puede recibir un segundo empadre, la confirmación y el parto juntos. Si la gestación ya estaba confirmada, se pueden corregir los empadres previos pero no agregar otros. Los ciclos cerrados conservan su resultado y la presencia o ausencia de confirmación. Los empadres existentes solo se eliminan al borrar el ciclo.
 - **Actividad:** una apertura puede preceder a la venta o fallecimiento de la hembra en el periodo sin conexión. Si la hembra ya estaba inactiva y sigue inactiva se admite un parto histórico directo, sin inventar una etapa abierta. Las fechas de los eventos deben respetar la cronología de ambos reproductores.
+- **Cronología:** si un empadre enviado contradice las fechas del ciclo o de los reproductores, el error identifica `matings` y su ID, incluso si se envió también el ciclo. Si solo se corrigió el ciclo, identifica `breedings` y su ID.
 - **Crías:** cada vínculo ocupa una plaza de nacimiento vivo y la cría solo puede pertenecer a un parto. La ficha final debe coincidir con la especie de la madre, los progenitores y la fecha del parto. Si se identifica al padre antes desconocido, el envío debe completar también las fichas vinculadas. Mientras quede un vínculo previo no se puede cambiar la fecha del parto ni sustituir o quitar un padre ya identificado.
 - **Correcciones y borrados:** para las comprobaciones inversas de Animal se excluyen las versiones anteriores de los ciclos reconstruidos y se validan los nuevos valores. Las referencias que sobreviven siguen protegiendo las fichas. Desvincular conserva el animal y su genealogía. Para borrar un ciclo deben desaparecer explícitamente todos sus vínculos. Los empadres se eliminan en cascada.
 
@@ -182,6 +220,8 @@ Distinguir `SYNC_CONFLICT` (otro Pull) de un error de negocio corregible. Para e
 El [router de Sync](../src/modules/sync/presentation/http/SyncRouter.ts) autentica antes de analizar el JSON. Solo Push admite `SYNC_PUSH_LIMIT_MIB` (1–64, por defecto 5 MiB = 5 242 880 bytes). Pull y las rutas REST mantienen el límite de 100 KiB. Ajustar también el límite del proxy si corresponde.
 
 La transacción de Push dispone de 30 segundos. Para reducir viajes a PostgreSQL, el adaptador agrupa hasta 500 altas consecutivas de animales o intervenciones de la misma tabla en cada `createMany`. Todas las sentencias comparten la misma transacción, sin confirmaciones parciales. El límite en bytes no garantiza que cualquier combinación de cambios termine dentro del tiempo disponible.
+
+Las correcciones de nacimiento, progenitores o salida pueden requerir consultas de historial por animal. Para el MVP se pospone agrupar estas lecturas. Ver [mediciones y criterio para retomar A6](BACKEND_AUDIT.md#a6-decisión-para-el-mvp).
 
 ### Escenarios de aceptación
 
@@ -208,3 +248,18 @@ Las pruebas unitarias verifican los ejemplos, el contrato v1, la autenticación 
 [Reproducción](../tests/integration/sync-breeding.test.ts) verifica las seis colecciones juntas, partos múltiples, correcciones de progenitores, apertura y baja en el mismo envío, unicidad de ciclos y vínculos, borrados y reintentos.
 
 [Sync por HTTP](../tests/integration/sync-http.test.ts) prueba Pull → Push → Pull en la aplicación Express con PostgreSQL, incluidos cambios REST concurrentes, reintentos, aislamiento entre cuentas y envíos mayores de 100 KiB. [La suite de transporte](../tests/unit/presentation/sync-push.test.ts) comprueba la autenticación previa al análisis, el límite exacto de bytes y los errores sin confirmación.
+
+### Pruebas pendientes del refactor móvil
+
+La API comprueba el contrato HTTP. Para verificar la [reconciliación](#reconciliación-con-watermelondb), ejecutar estos seis escenarios desde el cliente móvil con sus modelos reales, SQLite en el dispositivo, `synchronize()` y la API conectada a PostgreSQL aislado. Usar una especie sin animales asociados para las bajas.
+
+| Escenario                                                                                           | Resultado esperado                                                                                       |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Descargar el [ejemplo inicial](examples/sync-pull.json) en un dispositivo vacío.                    | Las seis colecciones conservan sus UUID y fechas. No hay pendientes ni se genera un Push.                |
+| Crear y sincronizar una especie. Eliminarla después del 204 y antes del siguiente Pull.             | La descarga del alta en `updated` respeta la baja pendiente. El siguiente Push envía el ID en `deleted`. |
+| Eliminar la especie mientras el Push del alta está en curso.                                        | La confirmación del alta no limpia la baja posterior. La siguiente sincronización la envía.              |
+| Perder la respuesta del alta ya confirmada en PostgreSQL y eliminar la especie antes de reintentar. | El reintento descarga el alta y envía la baja sin recrear la ficha local.                                |
+| Perder el 204 del alta y reintentar sin editar.                                                     | Queda una única ficha con el mismo UUID en ambas bases y el reloj del servidor no vuelve a avanzar.      |
+| Editar el nombre tras confirmar el alta y antes del siguiente Pull.                                 | El cambio local prevalece al recibir el alta y el nuevo nombre se guarda en ambas bases.                 |
+
+Comprobar `hasUnsyncedChanges()` antes y después de confirmar los cambios. Solo Pull avanza `lastPulledAt`. En las tres bajas, verificar el ID enviado, la ausencia de la ficha en ambas bases y que una sincronización adicional no la haga reaparecer.

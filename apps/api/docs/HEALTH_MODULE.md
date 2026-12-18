@@ -315,7 +315,7 @@ Las lecturas de páginas y totales siguen el patrón de Animal: consultas sin bl
 `20261114000000_health_lifecycle` implementa el rediseño de persistencia dentro de una transacción SQL:
 
 1. Bloquea escrituras sobre Animal y Salud durante el cambio.
-2. Elimina todos los registros antiguos de Salud mediante `DELETE`, según la decisión explícita de comenzar este módulo vacío. No convierte datos ambiguos ni genera intervenciones ficticias. El trigger existente registra tombstones, conserva `createdVersion` y avanza el reloj del propietario; los tombstones anteriores permanecen. No se eliminan animales ni datos de otros módulos.
+2. Elimina todos los registros antiguos de Salud mediante `DELETE`, según la decisión explícita de comenzar este módulo vacío. No convierte datos ambiguos ni genera intervenciones ficticias. El trigger registra las marcas de eliminación y avanza el reloj del propietario; las marcas anteriores permanecen. No se eliminan animales ni datos de otros módulos.
 3. Ejecuta las comprobaciones diferidas pendientes antes de alterar la tabla.
 4. Retira `date`, `completed` y `nextDueDate`; añade `title`, `status`, `scheduledDate`, `performedDate` y `cancellationReason`. `HealthStatus` no tiene valor por defecto: cada escritura debe indicar el estado.
 5. Usa `DATE` para ambas fechas y `VARCHAR(150/2000/500)` para título, notas y motivo, respectivamente. Mantiene timestamps técnicos, claves foráneas restrictivas y seguimiento de snapshots.

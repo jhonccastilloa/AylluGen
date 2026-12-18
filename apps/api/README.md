@@ -6,6 +6,8 @@ API Node.js/TypeScript con Express, Prisma/PostgreSQL, Zod y JWT dentro de un mo
 
 El [alcance del MVP](docs/MVP.md) fija la gestión individual de animales y prioriza la migración del backend antes del refactor móvil.
 
+La API mantiene 44 operaciones: 36 de gestión ganadera para la futura web, seis de autenticación y cuenta, y dos de sincronización para el móvil. Un cambio confirmado por REST se incluye en el siguiente Pull que cubra su versión. Un cambio confirmado por Push queda disponible para las consultas REST.
+
 El backend consta de siete módulos: **Species, Animal, User, Auth, Salud, Reproducción y Sync**. El dominio y los casos de uso están en `packages/core`, los adaptadores en `src/modules` y el ensamblaje explícito en `src/composition`. La retirada de código inactivo conserva el esquema Prisma, los datos históricos y las restricciones de integridad de PostgreSQL.
 
 Salud tiene core, repositorio Prisma, integración inversa de fechas con Animal y ocho operaciones HTTP documentadas en OpenAPI. Sus mutaciones utilizan una unidad de trabajo acotada que coordina el lector de Animal y el repositorio sanitario dentro de la misma transacción y bloqueo por propietario. Ver [reglas, contratos y verificación](docs/HEALTH_MODULE.md). La migración sanitaria preparada elimina los registros antiguos de Salud conservando tombstones técnicos, según el reinicio acordado del módulo. Las nuevas operaciones y comprobaciones de fechas de Animal requieren aplicar ese schema.
@@ -14,6 +16,8 @@ Salud tiene core, repositorio Prisma, integración inversa de fechas con Animal 
 
 ## Preparación y ejecución
 
+Para el primer arranque del MVP, crear una base PostgreSQL vacía y configurar `DATABASE_URL` en `apps/api/.env` para apuntar a ella. Los datos de prueba anteriores quedan fuera de la carga inicial. Las migraciones se aplican en orden sobre la base nueva. Ver [decisión de compatibilidad](docs/MVP.md).
+
 Desde la raíz del monorepo:
 
 ```sh
@@ -21,6 +25,7 @@ pnpm install --frozen-lockfile
 pnpm build:shared
 cd apps/api
 pnpm prisma:generate
+pnpm prisma:deploy
 pnpm dev
 ```
 
@@ -45,6 +50,17 @@ La base requiere las migraciones SQL existentes, incluidos sus triggers, índice
 El cliente usa un pool PostgreSQL de hasta 10 conexiones por proceso y un tiempo máximo de 5 segundos para obtener una conexión. `DATABASE_URL` debe usar el protocolo `postgres:` o `postgresql:`. Al recibir `SIGINT` o `SIGTERM`, la API cierra HTTP, espera las solicitudes activas y desconecta Prisma; el cierre tiene un límite total de 30 segundos. Docker Compose espera a que PostgreSQL esté saludable antes de iniciar el backend.
 
 Docker utiliza el contexto del monorepo: `docker build -f apps/api/Dockerfile .` desde la raíz.
+
+### Conexión con PostgreSQL de Compose
+
+En `apps/api/.env`, definir `POSTGRES_USER`, `POSTGRES_PASSWORD` y `POSTGRES_DB` para inicializar PostgreSQL en un volumen nuevo. Usar esas mismas credenciales y base en `DATABASE_URL` con el host y puerto correspondientes al proceso que se conecta:
+
+| Dónde se ejecuta la API o Prisma                           | Host y puerto del PostgreSQL de Compose |
+| ---------------------------------------------------------- | --------------------------------------- |
+| En el equipo, por ejemplo con `pnpm dev`                   | `localhost:5438`                        |
+| En el servicio `backend` del [Compose](docker-compose.yml) | `postgres:5432`                         |
+
+El servicio `backend` carga `.env`, por lo que `NODE_ENV=development` del ejemplo sustituye el valor `production` de la imagen. Para verificar el comportamiento de producción, configurar `NODE_ENV=production`, secretos JWT distintos de al menos 32 caracteres y `PORT=3000`. El [Dockerfile](Dockerfile) aplica las migraciones antes de iniciar la API. `./postgres` conserva la base entre arranques; para el primer despliegue del MVP comprobar que el destino esté vacío.
 
 ## Rutas montadas actualmente
 
@@ -87,7 +103,7 @@ Docker utiliza el contexto del monorepo: `docker build -f apps/api/Dockerfile .`
 
 Todas las rutas de Species, Animal, Reproducción, Salud y Sync requieren `Authorization: Bearer <token>` y operan sobre el usuario autenticado.
 
-[Sync](docs/SYNC_MODULE.md): para la primera descarga enviar `{ "lastPulledAt": null, "schemaVersion": 1, "migration": null }`. Tras aplicar las seis colecciones, guardar `timestamp` como `lastPulledAt` y usarlo al enviar `{ lastPulledAt, changes }` a Push. Un 204 confirma el envío completo sin cambiar la marca local. Ante `409 SYNC_CONFLICT`, repetir desde Pull. Ambas rutas requieren la migración `20261215020000_sync_tracking`.
+[Sync](docs/SYNC_MODULE.md): para la primera descarga enviar `{ "lastPulledAt": null, "schemaVersion": 1, "migration": null }`. Tras aplicar las seis colecciones, guardar `timestamp` como `lastPulledAt` y usarlo al enviar `{ lastPulledAt, changes }` a Push. Un 204 confirma el envío completo sin cambiar la marca local. Ante `409 SYNC_CONFLICT`, repetir desde Pull. Antes de aplicar `20261217000000_simplify_sync_tracking` en una base existente, [comprobar los recibos y las versiones anteriores](docs/SYNC_MODULE.md#retirada-de-metadatos-obsoletos).
 
 **Paginación de Animal, Salud y Reproducción:** `limit` indica cuántos elementos devolver (1–100, por defecto 50) y `offset` cuántos omitir (por defecto 0). Por ejemplo, `GET /api/animals?limit=20&offset=20` y `GET /api/sanity/upcoming?limit=20&offset=20` solicitan la segunda página de 20 elementos. `total` cuenta las coincidencias antes de paginar. Usar solo dígitos decimales y enviar cada parámetro una vez. Ver el [estándar para nuevos listados](MODULAR_ARCHITECTURE.md#paginación-compartida).
 
@@ -97,7 +113,9 @@ Animal: código manual obligatorio, crotal opcional, ambos normalizados a mayús
 
 User y Auth comparten la entidad y el puerto de usuarios del core. El DNI es fijo (8 dígitos). No se habilitan listado de usuarios, consulta por ID, edición genérica ni eliminación de cuenta. Registro y login reciben `{ dni, password }`; refresh y logout reciben `{ refreshToken }`. Registro/login/refresh devuelven `{ accessToken, refreshToken, user }`, con usuario `{ id, dni, createdAt, updatedAt }` y fechas ISO. Nunca se devuelve el hash.
 
-Se permiten varias sesiones por usuario. Cada refresh incluye un `jti` único; al renovarlo, el anterior se consume una sola vez y el plazo configurado empieza de nuevo. Logout afecta al refresh enviado. Cambiar contraseña recibe `{ currentPassword, newPassword }`, requiere Bearer e invalida todos los refresh tokens de la cuenta; debe iniciarse sesión de nuevo. Los access tokens emitidos siguen vigentes hasta vencer. Las contraseñas nuevas requieren al menos 8 caracteres, mayúscula, minúscula, número y carácter especial; su máximo es 72 bytes UTF-8 por el límite de bcrypt, sin truncar ni normalizar.
+Se permiten varias sesiones por usuario. Cada refresh incluye un `jti` único; al renovarlo, el anterior se consume una sola vez y el plazo configurado empieza de nuevo. Logout afecta al refresh enviado. Cambiar contraseña recibe `{ currentPassword, newPassword }`, requiere Bearer e invalida todos los refresh tokens de la cuenta; debe iniciarse sesión de nuevo. Los access tokens emitidos siguen vigentes hasta vencer.
+
+Las contraseñas nuevas requieren al menos 8 caracteres, mayúscula, minúscula, número y carácter especial. El máximo de 72 bytes UTF-8 se aplica tanto al crear una contraseña como al verificarla, sin truncar ni normalizar. Si el login o el cambio de contraseña reciben una credencial actual que supera ese límite, el verificador la rechaza como credencial inválida antes de llamar a bcrypt.
 
 La creación de cuenta y sesión usa una escritura anidada atómica. Login, rotación y cambio de contraseña usan transacciones con bloqueo de la fila del usuario y comparación del hash previamente verificado, sin mutar clientes compartidos. El trabajo de bcrypt se realiza antes de abrir la transacción.
 
@@ -119,7 +137,7 @@ pnpm lint
 
 [Species](docs/SPECIES_MODULE.md): configurar `SPECIES_TEST_DATABASE_URL` con una base aislada y ejecutar `pnpm exec jest tests/integration/specie-persistence.test.ts --runInBand`. Comprueba la unicidad por cuenta sin distinguir mayúsculas, las ediciones concurrentes y el borrado frente a altas de animales. La suite HTTP unitaria usa un repositorio simulado.
 
-[Sync](docs/SYNC_MODULE.md#verificación): configurar `SYNC_TEST_DATABASE_URL` con PostgreSQL aislado y ejecutar `pnpm exec jest --runInBand sync-contract sync-tracking sync-pull sync-push sync-livestock sync-health sync-breeding sync-http`. Comprueba el contrato v1, el seguimiento de cambios, la validación transaccional y el flujo HTTP Pull → Push → Pull de las seis colecciones.
+[Sync](docs/SYNC_MODULE.md#verificación): configurar `SYNC_TEST_DATABASE_URL` con PostgreSQL aislado y ejecutar `pnpm exec jest --runInBand sync-contract sync-tracking sync-pull sync-push sync-livestock sync-health sync-breeding sync-http`. Comprueba el contrato v1, el seguimiento de cambios, la validación transaccional y el flujo HTTP de las seis colecciones. La [reconciliación con WatermelonDB](docs/SYNC_MODULE.md#pruebas-pendientes-del-refactor-móvil) se verificará en el refactor móvil.
 
 User/Auth: `pnpm exec jest tests/unit/presentation/auth-account.test.ts tests/unit/infrastructure/auth-persistence.test.ts tests/unit/validation/schemas.test.ts --runInBand`. Para verificar atomicidad y concurrencia con PostgreSQL real, configurar `AUTH_TEST_DATABASE_URL` con una base aislada y ejecutar `pnpm exec jest tests/integration/auth-persistence.test.ts --runInBand`. Esta suite aplica las migraciones en un schema único y lo elimina al terminar; se omite si falta la variable. No utiliza `DATABASE_URL` como alternativa.
 

@@ -2,7 +2,13 @@
 
 La primera versión se dirige a pequeños y medianos ganaderos que crían una o varias especies. Cada animal tiene una ficha e historial propios. Quedan fuera los grupos y lotes.
 
+Para [evaluar el rendimiento de la sincronización](BACKEND_AUDIT.md#a6-medición-con-trabajo-acumulado-del-mvp) se estima un uso habitual de hasta 100 animales por cuenta, sumando todas las especies. Es una referencia de capacidad, sin límite de registro. El historial y los cambios pendientes pueden superar esa cantidad.
+
 Primero se define el contrato de sincronización del backend a partir de las reglas de Ayllu y del protocolo público de WatermelonDB. La aplicación móvil se refactorizará por completo en una etapa posterior para consumir ese contrato. Su implementación actual no impone requisitos de compatibilidad.
+
+Se conservan las operaciones REST de gestión ganadera para la futura aplicación web. El móvil trabajará con su base local y enviará los cambios mediante Sync. Ambas vías comparten reglas de negocio, bloqueo por cuenta y seguimiento de cambios en PostgreSQL. Antes de habilitar la edición web habrá que definir cómo resolver ediciones simultáneas de una misma ficha entre la web y el móvil.
+
+El MVP comienza con una base PostgreSQL nueva. Las cuentas y fichas del entorno anterior son datos de prueba y quedan fuera de la carga inicial. REST y Sync exigen UUID estándar para identificar y relacionar los registros. Esta decisión se aplica al arranque del MVP; el historial de cada cuenta creada a partir de entonces se incluye en su primera descarga.
 
 ## Funcionalidades acordadas
 
@@ -36,7 +42,7 @@ La primera versión adopta el [protocolo estándar de WatermelonDB](https://wate
 1. **Pull (`pullChanges`):** el servidor recibe `lastPulledAt`, `schemaVersion` y `migration`. Devuelve `{ changes, timestamp }` con una vista coherente de los cambios de la cuenta y una marca de versión del servidor. Si `lastPulledAt` es `null` o `0`, devuelve todos los registros de la cuenta, incluidos los animales vendidos o fallecidos. WatermelonDB guarda la nueva marca al aplicar la descarga completa.
 2. **Push (`pushChanges`):** si hay cambios locales, el dispositivo envía `{ changes, lastPulledAt }` usando la marca del Pull recién completado. El servidor valida y guarda todo el envío en una sola transacción. Solo confirma el éxito después de completar la transacción.
 
-En ambas fases, `changes` agrupa por tabla las altas (`created`), las modificaciones (`updated`) y los identificadores eliminados (`deleted`).
+Pull entrega las altas y ediciones juntas en `updated`, con `created` vacío. El cliente activa [`sendCreatedAsUpdated: true`](SYNC_MODULE.md#reconciliación-con-watermelondb) para que la descarga de un alta propia respete una eliminación local pendiente. Push admite tanto `created` como `updated`. En ambas fases, `deleted` contiene los identificadores eliminados. Solo Pull actualiza la marca del dispositivo.
 
 Las acciones intermedias no se transmiten como comandos. Por ejemplo, una vacuna programada y completada antes de sincronizar puede llegar como un único registro `COMPLETED` con las fechas programada y realizada. El backend verifica la propiedad, las reglas de `packages/core`, las relaciones y la compatibilidad con el estado previo. El contrato de sincronización debe contemplar los cambios de estado válidos acumulados sin conexión.
 
