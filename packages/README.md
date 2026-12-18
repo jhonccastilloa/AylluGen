@@ -1,6 +1,6 @@
 # Paquetes compartidos
 
-`@ayllugen/core` reúne el dominio, los puertos y los casos de uso de Animal, Auth, Breeding, Health, Species y User. No depende de las aplicaciones, de Prisma ni de bibliotecas externas. `@ayllugen/shared` contiene contratos de datos y el generador UUID multiplataforma. Los adaptadores pertenecen a cada aplicación.
+`@ayllugen/core` reúne el dominio, los puertos y los casos de uso de Animal, Auth, Breeding, Health, Species, Sync y User. No depende de las aplicaciones, de Prisma ni de bibliotecas externas. `@ayllugen/shared` contiene el contrato de campos de especies para sincronización y el generador UUID multiplataforma. Los esquemas de alta y edición REST pertenecen al [adaptador HTTP de especies](../apps/api/src/modules/specie/presentation/http/specieSchema.ts).
 
 ## Compilación y verificación
 
@@ -14,6 +14,8 @@ pnpm watch:shared
 ```
 
 Los dos paquetes generan CommonJS y declaraciones TypeScript en `dist`. La compilación utiliza `tsconfig.packages.json` y `tsconfig.packages.base.json`. Las aplicaciones conservan su propia configuración.
+
+Al eliminar o renombrar archivos fuente, detener `watch:shared`, limpiar `packages/core/dist` y `packages/shared/dist` y ejecutar `pnpm build:shared`. La compilación incremental puede conservar archivos `.js` y `.d.ts` antiguos que siguen siendo importables por las subrutas públicas.
 
 ## Entradas públicas
 

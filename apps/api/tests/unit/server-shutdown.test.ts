@@ -18,9 +18,7 @@ describe("server shutdown", () => {
     jest.useFakeTimers();
     const logger: ILogger = {
       info: jest.fn(),
-      warn: jest.fn(),
       error: jest.fn(),
-      debug: jest.fn(),
       child: jest.fn(),
     };
     const shutdown = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);

@@ -61,7 +61,6 @@ integration("Species HTTP and PostgreSQL integrity", () => {
     unit = new SpeciePrismaUnitOfWork(db);
     const { controllers } = buildContainer({
       ...infrastructure,
-      prisma: db,
       specieUnitOfWork: unit,
       animalUnitOfWork: new AnimalPrismaUnitOfWork(db),
       repositories: {

@@ -31,11 +31,8 @@ describe("POST /api/sync/pull", () => {
     app.use(notFoundHandler);
     app.use(
       makeErrorHandler({
-        ...infrastructure.logger,
         error: jest.fn(),
         info: jest.fn(),
-        warn: jest.fn(),
-        debug: jest.fn(),
         child: jest.fn(),
       }),
     );

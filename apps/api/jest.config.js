@@ -13,7 +13,6 @@ module.exports = {
   coverageDirectory: "coverage",
   coverageReporters: ["text", "lcov", "html"],
   moduleNameMapper: {
-    "^src/(.*)$": "<rootDir>/src/$1",
     "^@infrastructure/(.*)$": "<rootDir>/src/infrastructure/$1",
     "^@presentation/(.*)$": "<rootDir>/src/presentation/$1",
     "^@shared/(.*)$": "<rootDir>/src/shared/$1",

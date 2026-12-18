@@ -24,7 +24,6 @@ syncIntegration("Sync over HTTP and PostgreSQL", () => {
     const { db } = database;
     const { controllers } = buildContainer({
       ...infrastructure,
-      prisma: db,
       repositories: {
         ...infrastructure.repositories,
         species: new SpeciePrismaRepository(db),

@@ -61,7 +61,6 @@ if (!parsedEnv.success) {
 
 export const config = {
   port: parsedEnv.data.PORT,
-  nodeEnv: parsedEnv.data.NODE_ENV,
   jwtSecret: parsedEnv.data.JWT_SECRET,
   jwtRefreshSecret:
     parsedEnv.data.REFRESH_TOKEN_SECRET || parsedEnv.data.JWT_SECRET,

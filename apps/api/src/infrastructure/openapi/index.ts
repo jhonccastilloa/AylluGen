@@ -13,7 +13,7 @@ import { config } from "@shared/constants/config";
 
 type OpenApiSpec = ReturnType<OpenApiGeneratorV3["generateDocument"]>;
 
-export function generateOpenApiSpec(): OpenApiSpec {
+function generateOpenApiSpec(): OpenApiSpec {
   const registry = new OpenAPIRegistry();
 
   const bearerAuth = registry.registerComponent(

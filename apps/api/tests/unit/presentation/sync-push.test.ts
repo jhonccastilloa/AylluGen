@@ -20,8 +20,6 @@ describe("POST /api/sync/push HTTP boundary", () => {
   const logger = {
     info: jest.fn(),
     error: jest.fn(),
-    debug: jest.fn(),
-    warn: jest.fn(),
     child: jest.fn().mockReturnThis(),
   };
   beforeAll(async () => {

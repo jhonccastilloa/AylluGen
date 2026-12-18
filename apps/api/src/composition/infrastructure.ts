@@ -16,7 +16,6 @@ import type { ISyncReader } from "@ayllugen/core/sync/domain/ports/SyncReader";
 import type { ISyncUnitOfWork } from "@ayllugen/core/sync/application/ports/SyncUnitOfWork";
 import { UuidIdGenerator } from "@ayllugen/shared/ids/uuid";
 import { prisma } from "@infrastructure/database/prisma/client";
-import type { PrismaClient } from "@infrastructure/database/prisma/generated/client";
 import { AnimalPrismaUnitOfWork } from "../infrastructure/database/AnimalPrismaUnitOfWork";
 import { BreedingPrismaUnitOfWork } from "../infrastructure/database/BreedingPrismaUnitOfWork";
 import { HealthPrismaUnitOfWork } from "../infrastructure/database/HealthPrismaUnitOfWork";
@@ -36,7 +35,7 @@ import { SyncPrismaReader } from "../modules/sync/infrastructure/persistence/Syn
 import { UserPrismaRepository } from "../modules/user/infrastructure/persistence/UserPrismaRepository";
 import type { ILogger } from "../shared/logging/Logger";
 
-export interface IRepositories {
+interface IRepositories {
   animals: IAnimalRepository;
   breeding: IBreedingRepository;
   health: IHealthRepository;
@@ -47,7 +46,6 @@ export interface IRepositories {
 
 export interface IInfrastructure {
   logger: ILogger;
-  prisma: PrismaClient;
   repositories: IRepositories;
   specieUnitOfWork: ISpecieUnitOfWork;
   animalUnitOfWork: IAnimalUnitOfWork;
@@ -65,7 +63,6 @@ export interface IInfrastructure {
 export const buildInfrastructure = (): IInfrastructure => {
   return {
     logger: createLogger(config.logging),
-    prisma,
     specieUnitOfWork: new SpeciePrismaUnitOfWork(prisma),
     animalUnitOfWork: new AnimalPrismaUnitOfWork(prisma),
     breedingUnitOfWork: new BreedingPrismaUnitOfWork(prisma),

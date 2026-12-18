@@ -24,9 +24,7 @@ import { config } from "../../../src/shared/constants/config";
 import { Prisma } from "../../../src/infrastructure/database/prisma/generated/client";
 const logger: ILogger = {
   info: jest.fn(),
-  warn: jest.fn(),
   error: jest.fn(),
-  debug: jest.fn(),
   child: jest.fn(() => logger),
 };
 const errorHandler = makeErrorHandler(logger);
@@ -69,7 +67,6 @@ describe("Species error translation", () => {
     ["SPECIE_NOT_FOUND", 404],
     ["SPECIE_DUPLICATE", 409],
     ["SPECIE_IN_USE", 409],
-    ["SPECIE_CONFLICT", 409],
   ])("maps %s to %s without technical properties", (code, statusCode) => {
     expect(mapHttpError(new SpecieError(code, "Mensaje público"))).toEqual({
       statusCode,

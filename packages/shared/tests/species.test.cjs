@@ -1,25 +1,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const {
-  speciesFieldsSchema,
-  createSpeciesInputSchema,
-  updateSpeciesInputSchema,
-} = require("@ayllugen/shared/contracts/species");
+const { speciesFieldsSchema } = require("@ayllugen/shared/contracts/species");
 
-test("stored fields retain their text, while commands strip unrelated properties", () => {
+test("stored fields retain their text during synchronization", () => {
   const record = { name: " Alpaca ", description: "" };
   assert.deepEqual(speciesFieldsSchema.parse(record), record);
-  assert.deepEqual(
-    createSpeciesInputSchema.parse({ ...record, userId: "foreign" }),
-    record,
-  );
-  assert.deepEqual(updateSpeciesInputSchema.parse({ description: null }), {
-    description: null,
-  });
-  assert.equal(
-    updateSpeciesInputSchema.safeParse({ userId: "foreign" }).success,
-    false,
-  );
 });
 
 test("stored fields enforce name and description limits", () => {
