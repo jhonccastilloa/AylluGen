@@ -51,6 +51,8 @@ Los listados paginados aceptan `limit` de 1 a 100 (por defecto 50) y `offset` de
 
 El [registro central](../src/infrastructure/openapi/index.ts) genera la especificación con `@asteasolutions/zod-to-openapi`. [Swagger UI](http://localhost:3000/api-docs) la publica en `/api-docs`. Los routers de Express determinan qué operaciones están disponibles y cuáles requieren autenticación.
 
+Al actualizar Zod o el generador, comparar `openApiSpec` antes y después con la misma configuración. Comparar los documentos JSON ignorando el orden de las claves de los objetos. Revisar cualquier diferencia en campos obligatorios, valores nulos, seguridad y respuestas, incluidas las seis colecciones de Sync.
+
 Al añadir, modificar o retirar una ruta:
 
 1. Importar `z` de [@presentation/http/zod](../src/presentation/http/zod.ts) para inicializar la extensión antes de crear los esquemas. Reutilizar los esquemas del controlador, incluido `request.query` para filtros y paginación.

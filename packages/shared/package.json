@@ -2,7 +2,9 @@
   "name": "@ayllugen/shared",
   "version": "0.1.0",
   "private": true,
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "exports": {
     "./contracts/species": {
       "types": "./dist/contracts/species.d.ts",
@@ -15,12 +17,16 @@
   },
   "typesVersions": {
     "*": {
-      "contracts/species": ["dist/contracts/species"],
-      "ids/uuid": ["dist/ids/UuidIdGenerator"]
+      "contracts/species": [
+        "dist/contracts/species"
+      ],
+      "ids/uuid": [
+        "dist/ids/UuidIdGenerator"
+      ]
     }
   },
   "dependencies": {
     "uuid": "^11.1.0",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   }
 }

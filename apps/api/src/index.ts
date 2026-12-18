@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./loadEnv";
 import { buildContainer } from "./composition/container";
 import { buildInfrastructure } from "./composition/infrastructure";
 import App from "./server";

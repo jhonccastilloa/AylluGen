@@ -12,7 +12,9 @@ Servidor Node.js y TypeScript con Express, Prisma y PostgreSQL. Ver [alcance del
 
 ## Preparación y ejecución
 
-Usar Node.js 22 y pnpm. Crear `apps/api/.env` a partir de [`.env.example`](.env.example) y configurar una base PostgreSQL 16 vacía. Antes de aplicar migraciones a una base existente, [revisar los cambios destructivos y requisitos de ICU](docs/DATABASE.md#preparación-y-migraciones).
+Usar Node.js 22 y pnpm. Para desarrollo local, crear `apps/api/.env` a partir de [`.env.example`](.env.example) y configurar una base PostgreSQL 16 vacía. Antes de aplicar migraciones a una base existente, [revisar los cambios destructivos y requisitos de ICU](docs/DATABASE.md#preparación-y-migraciones).
+
+La API y la CLI de Prisma usan `process.loadEnvFile()` de Node.js para cargar `.env` desde el directorio de ejecución (`apps/api`). Las variables ya definidas en el proceso tienen prioridad. El archivo es opcional si el entorno proporciona las variables necesarias.
 
 Desde la raíz del monorepo:
 
@@ -24,6 +26,8 @@ pnpm prisma:generate
 pnpm prisma:deploy
 pnpm dev
 ```
+
+`pnpm dev` compila Core y Shared al arrancar. Node.js reinicia la API con `--watch` cuando cambia un módulo cargado. Si editas los [paquetes compartidos](../../packages/README.md), ejecuta también `pnpm watch:shared` desde la raíz en otra terminal para recompilarlos al guardar.
 
 Configurar en el entorno o en `.env` privado:
 

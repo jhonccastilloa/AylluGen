@@ -177,6 +177,43 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
     ).toBe(200);
   });
 
+  test("accepts a bcryptjs 2.4.3 hash without accepting a truncated password", async () => {
+    const id = randomUUID();
+    const dni = "12345678";
+    const original = "Aa1!" + "é".repeat(34);
+    // Fixed test hash generated with bcryptjs 2.4.3 before upgrading the verifier.
+    const passwordHash =
+      "$2a$10$ZY4z/JNsuIfEPXgsaEfqCuHt59N3szpNvyg4sKS00hXvKQ.ySLI6q";
+    accounts.set(
+      id,
+      UserEntity.restore({
+        id,
+        dni,
+        passwordHash,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }),
+    );
+    const login = (value: string) => post("login", { dni, password: value });
+    expect((await login(original + "x")).status).toBe(401);
+    expect(sessions.size).toBe(0);
+    const response = await login(original);
+    expect(response.status).toBe(200);
+    const session = authResponseSchema.parse(await response.json());
+    expect(session.user.id).toBe(id);
+    const changed = await post(
+      "change-password",
+      {
+        currentPassword: original,
+        newPassword: password,
+      },
+      session.accessToken,
+    );
+    expect(changed.status).toBe(204);
+    expect((await login(original)).status).toBe(401);
+    expect((await login(password)).status).toBe(200);
+  });
+
   test.each([
     ["ASCII", "Aa1!" + "a".repeat(68)],
     ["multibyte", "Aa1!" + "é".repeat(34)],

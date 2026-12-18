@@ -13,6 +13,8 @@ pnpm exec prisma migrate status
 
 El [esquema Prisma](../prisma/schema.prisma) describe los modelos. Las [migraciones SQL](../prisma/migrations) también crean índices de expresión, triggers y restricciones diferidas. `prisma db push` no sustituye ese historial y un diff vacío no comprueba esos objetos. Para crear migraciones en desarrollo, usar `pnpm prisma:migrate`.
 
+Al actualizar Prisma, mantener `prisma`, `@prisma/client` y `@prisma/adapter-pg` en la misma versión y comprobar la compatibilidad con `pg`. Regenerar el cliente, verificar los comandos anteriores en una base aislada vacía y ejecutar las [pruebas de integración](TESTING.md#integración-con-postgresql).
+
 ### Antes de actualizar una base existente
 
 **Revisar las migraciones pendientes sobre una copia y detener los escritores incompatibles.** Confirmar el destino y la conservación de los datos antes de desplegar.

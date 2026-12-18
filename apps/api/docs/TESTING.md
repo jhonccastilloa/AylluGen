@@ -19,6 +19,21 @@ pnpm test:unit
 
 Las pruebas de presentación de cuenta y módulos ganaderos usan el [servidor HTTP de pruebas](../tests/unit/presentation/httpApi.ts) con el contenedor y las rutas reales, y sustituyen la persistencia por dobles. Verificar aquí los permisos, la validación de entradas, las respuestas y la traducción de errores. Por ejemplo, Core prueba las transiciones de una intervención sanitaria y HTTP comprueba que repetir su finalización devuelve `409 HEALTH_INVALID_STATE`. Verificar la documentación en el [contrato OpenAPI publicado](../tests/unit/validation/openapi.test.ts).
 
+## Auditoría de dependencias
+
+Desde la raíz, comprobar las dependencias directas e indirectas de la API y Shared. El segundo comando incluye también las herramientas de desarrollo de la API y las que usa la raíz para probar Core:
+
+```sh
+pnpm --filter ayllu-gen-backend --filter @ayllugen/shared audit --prod
+pnpm --filter ayllugen-workspace --filter ayllu-gen-backend --filter @ayllugen/shared audit
+```
+
+Tras actualizar, revisar las versiones resueltas en `pnpm-lock.yaml` y repetir la instalación con `--frozen-lockfile`. El [Dockerfile](../Dockerfile) también copia herramientas de desarrollo para ejecutar las migraciones, por lo que `--prod` no cubre todo lo que incluye la imagen.
+
+Al actualizar `bcryptjs`, conservar el hash de prueba generado con la versión 2.4.3 en [las pruebas de cuenta](../tests/unit/presentation/auth-account.test.ts). Permite comprobar el inicio de sesión y el cambio de contraseña de una cuenta anterior, incluido el rechazo de entradas que coinciden solo en los primeros 72 bytes UTF-8.
+
+Al actualizar Helmet, comprobar con `NODE_ENV=production` que `/api-docs/` carga las operaciones de Swagger UI en el navegador sin infracciones de `Content-Security-Policy`. Verificar también que las respuestas de error de la API conservan las cabeceras de seguridad. En desarrollo y pruebas la política de contenido está desactivada.
+
 ## Integración con PostgreSQL
 
 Para la verificación completa, ejecutar `pnpm test:shared` en la raíz y `pnpm test` en `apps/api`. Los comandos de `apps/api` cubren únicamente el backend:
