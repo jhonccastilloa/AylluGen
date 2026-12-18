@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
 import { z } from "zod";
+
+if (existsSync(".env")) process.loadEnvFile();
 
 const tokenLifetime = z
   .string()

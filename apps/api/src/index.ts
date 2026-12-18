@@ -1,4 +1,4 @@
-import "./loadEnv";
+import "./shared/constants/config";
 import { buildContainer } from "./composition/container";
 import { buildInfrastructure } from "./composition/infrastructure";
 import App from "./server";

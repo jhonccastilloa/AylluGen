@@ -14,7 +14,7 @@ Servidor Node.js y TypeScript con Express, Prisma y PostgreSQL. Ver [alcance del
 
 Usar Node.js 22 y la versión de pnpm fijada en `packageManager` del [monorepo](../../package.json). Para desarrollo local, crear `apps/api/.env` a partir de [`.env.example`](.env.example) y configurar una base PostgreSQL 16 vacía. Antes de aplicar migraciones a una base existente, [revisar los cambios destructivos y requisitos de ICU](docs/DATABASE.md#preparación-y-migraciones).
 
-La API y la CLI de Prisma usan `process.loadEnvFile()` de Node.js para cargar `.env` desde el directorio de ejecución (`apps/api`). Las variables ya definidas en el proceso tienen prioridad. El archivo es opcional si el entorno proporciona las variables necesarias.
+Al arrancar, [config.ts](src/shared/constants/config.ts) carga `.env` desde el directorio de ejecución (`apps/api`) con `process.loadEnvFile()`, valida las variables y aplica los valores predeterminados. Los módulos consumen `config`. Las variables del proceso tienen prioridad y el archivo es opcional. La [CLI de Prisma](prisma.config.ts) carga `.env` por separado porque solo necesita `DATABASE_URL`.
 
 Desde la raíz del monorepo:
 
@@ -58,7 +58,9 @@ En `apps/api/.env`, definir `POSTGRES_USER`, `POSTGRES_PASSWORD` y `POSTGRES_DB`
 
 Antes de ejecutar `docker compose up --build -d` desde `apps/api`, confirmar la base de destino. Compose espera a que PostgreSQL esté saludable, ejecuta `migrate` y solo inicia `backend` si la migración termina con código 0. El directorio `./postgres` conserva los datos entre arranques. Para el primer despliegue del MVP comprobar que esté vacío.
 
-Compose fija `NODE_ENV=production`, `PORT=3000` y `LOG_FILE_ENABLED=false` para la API. El contenedor usa un sistema de archivos de solo lectura y escribe los registros en consola (`docker compose logs backend`). El puerto de PostgreSQL solo se publica en la interfaz local del equipo. Ver [comprobaciones del despliegue](docs/TESTING.md#despliegue-con-compose).
+Compose fija `NODE_ENV=production`, `PORT=3000` y `LOG_FILE_ENABLED=false` para la API. Solo pasa `JWT_EXPIRES_IN`, `REFRESH_TOKEN_EXPIRES_IN`, `SYNC_PUSH_LIMIT_MIB` y `LOG_LEVEL` si están definidas. Para usar los valores predeterminados de `config.ts`, omitir esas variables en lugar de dejarlas vacías.
+
+El contenedor usa un sistema de archivos de solo lectura y escribe los registros en consola (`docker compose logs backend`). El puerto de PostgreSQL solo se publica en la interfaz local del equipo. Ver [comprobaciones del despliegue](docs/TESTING.md#despliegue-con-compose).
 
 ## Limitación de solicitudes
 

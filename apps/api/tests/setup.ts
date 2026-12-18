@@ -1,3 +1,5 @@
+// Keep the developer's .env out of tests, including those that switch NODE_ENV.
+process.loadEnvFile = jest.fn();
 process.env.NODE_ENV = "test";
 process.env.PORT = "3001";
 process.env.DATABASE_URL = "postgresql://test:test@localhost:5432/test_db";
