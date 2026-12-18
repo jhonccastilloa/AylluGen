@@ -17,11 +17,9 @@ import { specieResponseSchema } from "../../src/modules/specie/presentation/http
 import { makeErrorHandler } from "../../src/presentation/middlewares/http-error.middleware";
 import { mapHttpError } from "../../src/presentation/errors/mapHttpError";
 import { createRoutes } from "../../src/presentation/routes";
+import { testDatabaseOptions } from "./connection";
 
-const connectionString = process.env.SPECIES_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
-
-integration("Species HTTP and PostgreSQL integrity", () => {
+describe("Species HTTP and PostgreSQL integrity", () => {
   const schema = `species_test_${randomUUID().replaceAll("-", "")}`;
   const root = path.resolve(__dirname, "../../prisma/migrations");
   const migration = "20261215000000_species_name_uniqueness";
@@ -34,11 +32,7 @@ integration("Species HTTP and PostgreSQL integrity", () => {
   let dni = 30000000;
 
   beforeAll(async () => {
-    const options = {
-      connectionString,
-      connectionTimeoutMillis: 5000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    };
+    const options = testDatabaseOptions(schema);
     pool = new Pool(options);
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const client = await pool.connect();
@@ -194,7 +188,11 @@ integration("Species HTTP and PostgreSQL integrity", () => {
     const b = await account();
     const first = await a.create("Ovino");
     const second = await b.create("OVINO");
-    expect(await (await b.request("GET", "species")).json()).toEqual([second]);
+    const alpaca = await b.create("Alpaca");
+    expect(await (await b.request("GET", "species")).json()).toEqual([
+      alpaca,
+      second,
+    ]);
     for (const method of ["GET", "PUT", "DELETE"]) {
       const response = await b.request(
         method,
@@ -207,6 +205,25 @@ integration("Species HTTP and PostgreSQL integrity", () => {
     expect(
       await (await a.request("GET", `species/${first.id}`)).json(),
     ).toEqual(first);
+  });
+
+  test("the repository rejects direct writes to another owner's species", async () => {
+    const owner = await account();
+    const other = await account();
+    const { id } = await owner.create("Ovino");
+    const repo = new SpeciePrismaRepository(db);
+    const edit = SpecieEntity.create({
+      id,
+      userId: other.userId,
+      name: "Caprino",
+    });
+    await expect(repo.update(edit)).rejects.toMatchObject({ code: "P2025" });
+    await expect(repo.delete(other.userId, id)).rejects.toMatchObject({
+      code: "P2025",
+    });
+    expect(await repo.findById(owner.userId, id)).toMatchObject({
+      name: "Ovino",
+    });
   });
 
   test("case-only changes are allowed, collisions rejected, and wildcard characters are literal", async () => {
@@ -302,6 +319,7 @@ integration("Species HTTP and PostgreSQL integrity", () => {
     const { create, request } = await account();
     const { id } = await create("Alpaca");
     expect((await request("DELETE", `species/${id}`)).status).toBe(204);
+    expect(await db.species.findUnique({ where: { id } })).toBeNull();
     expect((await request("DELETE", `species/${id}`)).status).toBe(404);
     expect((await create("ALPACA")).id).not.toBe(id);
     expect(

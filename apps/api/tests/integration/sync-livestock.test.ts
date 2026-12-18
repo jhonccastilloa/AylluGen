@@ -1,13 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { mapHttpError } from "../../src/presentation/errors/mapHttpError";
-import {
-  createSyncAccount,
-  createSyncDatabase,
-  syncIntegration,
-} from "./sync-database";
+import { createSyncAccount, createSyncDatabase } from "./sync-database";
 import example from "../../../../docs/sync/examples/sync-pull.json";
 
-syncIntegration("Species and Animal Push business rules", () => {
+describe("Species and Animal Push business rules", () => {
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
   let dni = 87000000;
   beforeAll(async () => {

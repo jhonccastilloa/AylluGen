@@ -3,9 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
-
-const connectionString = process.env.HEALTH_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
+import { testDatabaseOptions } from "./connection";
 
 interface IHealthData {
   status: "SCHEDULED" | "COMPLETED" | "CANCELLED";
@@ -16,7 +14,7 @@ interface IHealthData {
   cancellationReason?: string | null;
 }
 
-integration("Health PostgreSQL schema and lifecycle migration", () => {
+describe("Health PostgreSQL schema and lifecycle migration", () => {
   const schema = `health_test_${randomUUID().replaceAll("-", "")}`;
   const legacyOwner = randomUUID();
   const legacySpecies = randomUUID();
@@ -30,11 +28,7 @@ integration("Health PostgreSQL schema and lifecycle migration", () => {
   let previousOtherSnapshots: Record<string, unknown>[];
 
   beforeAll(async () => {
-    pool = new Pool({
-      connectionString,
-      connectionTimeoutMillis: 5000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    });
+    pool = new Pool(testDatabaseOptions(schema));
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const client = await pool.connect();
     try {

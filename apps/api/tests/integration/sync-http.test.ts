@@ -8,12 +8,12 @@ import { SyncPrismaUnitOfWork } from "../../src/infrastructure/database/SyncPris
 import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persistence/SyncPrismaReader";
 import { SpeciePrismaRepository } from "../../src/modules/specie/infrastructure/persistence/SpeciePrismaRepository";
 import { syncPullResponseSchema } from "../../src/modules/sync/presentation/http/syncSchema";
-import { createSyncDatabase, syncIntegration } from "./sync-database";
+import { createSyncDatabase } from "./sync-database";
 import example from "../../../../docs/sync/examples/sync-pull.json";
 import incremental from "../../../../docs/sync/examples/sync-push.json";
 import App from "../../src/server";
 
-syncIntegration("Sync over HTTP and PostgreSQL", () => {
+describe("Sync over HTTP and PostgreSQL", () => {
   const infrastructure = buildInfrastructure();
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
   let server: Server;
@@ -172,8 +172,9 @@ syncIntegration("Sync over HTTP and PostgreSQL", () => {
       species: { created: [b], updated: [row], deleted: [] },
     });
     expect(conflict.status).toBe(409);
-    expect(await conflict.json()).toMatchObject({
+    expect(await conflict.json()).toEqual({
       code: "SYNC_CONFLICT",
+      error: expect.any(String),
       table: "species",
       id: row.id,
     });

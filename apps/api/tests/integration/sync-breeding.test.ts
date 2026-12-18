@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  createSyncAccount,
-  createSyncDatabase,
-  syncIntegration,
-} from "./sync-database";
+import { createSyncAccount, createSyncDatabase } from "./sync-database";
 import { mapHttpError } from "../../src/presentation/errors/mapHttpError";
 import example from "../../../../docs/sync/examples/sync-pull.json";
 
@@ -19,7 +15,7 @@ const remove = (...deleted: string[]) => ({
   deleted,
 });
 
-syncIntegration("Breeding Push and final animal history", () => {
+describe("Breeding Push and final animal history", () => {
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
   let dni = 89000000;
   beforeAll(async () => {
@@ -456,6 +452,42 @@ syncIntegration("Breeding Push and final animal history", () => {
     ]);
   });
 
+  test("a birth link cannot be reassigned in place even to another compatible calf", async () => {
+    const { push, pull, birth, kid, link } = await fixture();
+    await push(birth);
+    const before = await pull();
+    const other = { ...kid, id: randomUUID(), code: "C2" };
+    const replaced = { ...link, animal_id: other.id };
+    await expect(
+      push(
+        {
+          animals: create(other),
+          breeding_offspring: edit(replaced),
+        },
+        before.timestamp,
+      ),
+    ).rejects.toMatchObject({
+      code: "SYNC_IMMUTABLE_FIELD",
+      target: { table: "breeding_offspring", id: link.id },
+    });
+    expect(await pull()).toEqual(before);
+
+    const fresh = { ...replaced, id: randomUUID() };
+    await push(
+      {
+        animals: create(other),
+        breeding_offspring: { ...create(fresh), deleted: [link.id] },
+      },
+      before.timestamp,
+    );
+    const delta = await pull(before.timestamp);
+    expect(delta.changes.breeding_offspring).toEqual({
+      ...edit(fresh),
+      deleted: [link.id],
+    });
+    expect(delta.changes.animals).toEqual(edit(other));
+  });
+
   test("deletion needs explicit unlinking, cascades matings and preserves the calf and pedigree", async () => {
     const { push, pull, birth, link, delivery, kid, mating } = await fixture();
     await push(birth);
@@ -495,6 +527,31 @@ syncIntegration("Breeding Push and final animal history", () => {
       before.timestamp,
     );
     expect((await pull()).changes.animals.updated).toEqual([]);
+  });
+
+  test("foreign mating and birth link IDs cannot be deleted or taken over by another account", async () => {
+    const owner = await fixture();
+    const other = await fixture();
+    await owner.push(owner.birth);
+    const before = await owner.pull();
+    const empty = await other.pull();
+    await other.push({
+      matings: remove(owner.mating.id),
+      breeding_offspring: remove(owner.link.id),
+    });
+    for (const [table, row, id] of [
+      ["matings", other.mating, owner.mating.id],
+      ["breeding_offspring", other.link, owner.link.id],
+    ] as const) {
+      await expect(
+        other.push({ ...other.birth, [table]: create({ ...row, id }) }),
+      ).rejects.toMatchObject({
+        code: "SYNC_ID_UNAVAILABLE",
+        target: { table, id },
+      });
+    }
+    expect(await other.pull()).toEqual(empty);
+    expect(await owner.pull()).toEqual(before);
   });
 
   test("a foreign breeding or parent is indistinguishable from a missing one", async () => {

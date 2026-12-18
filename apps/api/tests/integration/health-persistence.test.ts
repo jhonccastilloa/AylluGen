@@ -5,6 +5,8 @@ import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/infrastructure/database/prisma/generated/client";
 import { HealthPrismaRepository } from "../../src/modules/health/infrastructure/persistence/HealthPrismaRepository";
+import { HealthHistoryPrismaReader } from "../../src/modules/health/infrastructure/persistence/HealthHistoryPrismaReader";
+import { HealthEntity } from "@ayllugen/core/health/domain/entities/HealthEntity";
 import { HealthPrismaUnitOfWork } from "../../src/infrastructure/database/HealthPrismaUnitOfWork";
 import { AnimalPrismaRepository } from "../../src/modules/animal/infrastructure/persistence/AnimalPrismaRepository";
 import { AnimalPrismaUnitOfWork } from "../../src/infrastructure/database/AnimalPrismaUnitOfWork";
@@ -24,11 +26,9 @@ import {
   UpdateAnimalUseCase,
   DeleteAnimalUseCase,
 } from "@ayllugen/core/animal/application/use-cases/index";
+import { testDatabaseOptions } from "./connection";
 
-const connectionString = process.env.HEALTH_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
-
-integration("Health Prisma workflows and shared Animal transactions", () => {
+describe("Health Prisma workflows and shared Animal transactions", () => {
   const schema = `health_persistence_${randomUUID().replaceAll("-", "")}`;
   let pool: Pool;
   let db: PrismaClient;
@@ -49,11 +49,7 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
   let nextDni = 50000000;
 
   beforeAll(async () => {
-    const options = {
-      connectionString,
-      connectionTimeoutMillis: 5000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    };
+    const options = testDatabaseOptions(schema);
     pool = new Pool(options);
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const client = await pool.connect();
@@ -173,12 +169,18 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
       performedDate: "2024-03-01",
       notes: null,
     });
-    expect(detail.animal).toMatchObject({
+    const history = await list.execute({ userId: owner.userId });
+    expect(history.records[0].record).not.toHaveProperty("clientCreatedAt");
+    expect(history.records[0].animal).toEqual({
+      id: owner.animalId,
+      userId: owner.userId,
+      birthDate: "2020-01-01",
       code: "NEW",
       crotal: null,
       status: "SOLD",
       exitDate: "2024-03-01",
     });
+    expect(detail.animal).toMatchObject(history.records[0].animal);
     const snapshot = await db.syncRecord.findUniqueOrThrow({
       where: {
         tableName_recordId: {
@@ -211,9 +213,22 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
     await expect(
       schedule(other, { animalId: owner.animalId }),
     ).rejects.toMatchObject({ code: "HEALTH_ANIMAL_NOT_FOUND" });
+    const where = { id: first.record.id };
+    const before = await db.healthRecord.findUniqueOrThrow({ where });
+    const edit = HealthEntity.restore({
+      ...before,
+      ...other,
+      title: "Otro registro",
+      scheduledDate: first.record.scheduledDate,
+      performedDate: null,
+    });
+    await expect(healthRepository.update(edit)).rejects.toMatchObject({
+      code: "P2025",
+    });
     await expect(
       healthRepository.delete(other.userId, first.record.id),
     ).rejects.toMatchObject({ code: "P2025" });
+    expect(await db.healthRecord.findUnique({ where })).toEqual(before);
     await expect(
       list.execute({ userId: other.userId, animalId: owner.animalId }),
     ).rejects.toMatchObject({ code: "HEALTH_ANIMAL_NOT_FOUND" });
@@ -221,6 +236,75 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
       records: [],
       total: 0,
     });
+  });
+
+  test("an edit preserves the animal and creation times and refreshes the device edit time", async () => {
+    const owner = await account();
+    const original = await db.healthRecord.create({
+      data: {
+        ...owner,
+        type: "CHECKUP",
+        title: "Revisión",
+        status: "SCHEDULED",
+        scheduledDate: new Date("2024-02-29"),
+        clientCreatedAt: new Date("2024-01-01"),
+        clientUpdatedAt: new Date("2024-01-01"),
+      },
+    });
+    const edit = HealthEntity.restore({
+      ...original,
+      animalId: randomUUID(),
+      createdAt: new Date("2023-01-01"),
+      title: "Segunda revisión",
+      scheduledDate: "2024-03-01",
+      performedDate: null,
+    });
+    await healthRepository.update(edit);
+    const saved = await db.healthRecord.findUniqueOrThrow({
+      where: { id: original.id },
+    });
+    expect(saved).toMatchObject({
+      ...owner,
+      title: edit.title,
+      scheduledDate: new Date("2024-03-01"),
+      createdAt: original.createdAt,
+      clientCreatedAt: original.clientCreatedAt,
+    });
+    expect(saved.clientUpdatedAt.getTime()).toBeGreaterThan(
+      original.clientUpdatedAt.getTime(),
+    );
+  });
+
+  test("a performed-only checkup limits birth and exit dates only for its owner and animal", async () => {
+    const owner = await account();
+    const other = await account();
+    await schedule(owner, {
+      status: "COMPLETED",
+      scheduledDate: null,
+      performedDate: "2024-03-01",
+    });
+    const history = new HealthHistoryPrismaReader(db);
+    const { userId, animalId } = owner;
+    expect(
+      await history.hasDateConflict(userId, animalId, "2024-03-02", null),
+    ).toBe(true);
+    expect(
+      await history.hasDateConflict(userId, animalId, null, "2024-02-29"),
+    ).toBe(true);
+    expect(
+      await history.hasDateConflict(
+        userId,
+        animalId,
+        "2024-03-01",
+        "2024-03-01",
+      ),
+    ).toBe(false);
+    expect(
+      await history.hasDateConflict(other.userId, animalId, "2024-03-02", null),
+    ).toBe(false);
+    expect(
+      await history.hasDateConflict(userId, other.animalId, "2024-03-02", null),
+    ).toBe(false);
   });
 
   test("queries health history before animal date corrections and returns domain errors", async () => {
@@ -330,6 +414,8 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
     const page = await list.execute({ ...query, limit: 1 });
     const rest = await list.execute({ ...query, limit: 1, offset: 1 });
     expect(page.total).toBe(2);
+    expect(page.records).toHaveLength(1);
+    expect(rest.records).toHaveLength(1);
     expect(
       [page.records[0].record.id, rest.records[0].record.id].sort(),
     ).toEqual([a.record.id, b.record.id].sort());
@@ -360,7 +446,9 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
     const edge = await schedule(owner, {
       scheduledDate: day30.toISOString().slice(0, 10),
     });
-    await schedule(owner, { scheduledDate: day31.toISOString().slice(0, 10) });
+    const later = await schedule(owner, {
+      scheduledDate: day31.toISOString().slice(0, 10),
+    });
     const cancelled = await schedule(owner);
     await cancel.execute({ userId: owner.userId, id: cancelled.record.id });
     await schedule(owner, { status: "COMPLETED", performedDate: "2024-03-01" });
@@ -371,6 +459,15 @@ integration("Health Prisma workflows and shared Animal transactions", () => {
       edge.record.id,
     ]);
     expect(page.total).toBe(3);
+    const fromToday = await upcoming.execute({
+      userId: owner.userId,
+      scheduledFrom: today,
+    });
+    expect(fromToday.records.map((item) => item.record.id)).toEqual([
+      current.record.id,
+      edge.record.id,
+      later.record.id,
+    ]);
     await updateAnimal.execute({
       userId: owner.userId,
       id: owner.animalId,

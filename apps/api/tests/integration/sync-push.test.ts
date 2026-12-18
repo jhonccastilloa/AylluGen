@@ -5,10 +5,10 @@ import { SyncPrismaUnitOfWork } from "../../src/infrastructure/database/SyncPris
 import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persistence/SyncPrismaReader";
 import { SyncDtoMapper } from "../../src/modules/sync/presentation/http/SyncDtoMapper";
 import { syncPushRequestSchema } from "../../src/modules/sync/presentation/http/syncSchema";
-import { createSyncDatabase, syncIntegration } from "./sync-database";
+import { createSyncDatabase } from "./sync-database";
 import example from "../../../../docs/sync/examples/sync-pull.json";
 
-syncIntegration("Sync Push transaction in PostgreSQL", () => {
+describe("Sync Push transaction in PostgreSQL", () => {
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
   let unit: SyncPrismaUnitOfWork;
   let reader: PullSyncUseCase;
@@ -218,26 +218,40 @@ syncIntegration("Sync Push transaction in PostgreSQL", () => {
     expect((await pull(owner)).timestamp).toBe(2);
   });
 
-  test("a deferred constraint failure at commit rolls back the clock and all rows", async () => {
+  test("a male recorded as the mother fails at commit and rolls back the clock and all rows", async () => {
     const owner = await account();
     const s = species("Ovino");
-    const animal = {
+    // Use an existing parent in the same batch so only the relationship is invalid.
+    const male = {
       ...example.changes.animals.updated[0],
       id: randomUUID(),
       species_id: s.id,
-      mother_id: randomUUID(),
+      sex: "MALE",
+    };
+    const child = {
+      ...example.changes.animals.updated[1],
+      id: randomUUID(),
+      species_id: s.id,
+      mother_id: male.id,
     };
     let completed = false;
     await expect(
       withSyncPush(
         unit,
-        input(owner, 1, { species: add(s), animals: add(animal) }),
+        input(owner, 1, { species: add(s), animals: add(male, child) }),
         async (tx, plan) => {
           await tx.writeAll(plan);
           completed = true;
         },
       ),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      cause: {
+        originalCode: "23514",
+        originalMessage: expect.stringContaining(
+          "Invalid animal relationships",
+        ),
+      },
+    });
     expect(completed).toBe(true);
     expect((await pull(owner)).timestamp).toBe(1);
     expect(await database.db.species.count({ where: { userId: owner } })).toBe(

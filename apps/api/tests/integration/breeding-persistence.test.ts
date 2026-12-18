@@ -33,11 +33,9 @@ import {
   UpdateBreedingUseCase,
   UpdateMatingUseCase,
 } from "@ayllugen/core/breeding/application/use-cases/index";
+import { testDatabaseOptions } from "./connection";
 
-const connectionString = process.env.BREEDING_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
-
-integration("Breeding Prisma workflows", () => {
+describe("Breeding Prisma workflows", () => {
   const schema = `breeding_persistence_${randomUUID().replaceAll("-", "")}`;
   let db: PrismaClient;
   let pool: Pool;
@@ -53,11 +51,7 @@ integration("Breeding Prisma workflows", () => {
   let dni = 71000000;
 
   beforeAll(async () => {
-    const options = {
-      connectionString,
-      connectionTimeoutMillis: 5000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    };
+    const options = testDatabaseOptions(schema);
     pool = new Pool(options);
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const client = await pool.connect();
@@ -634,6 +628,38 @@ integration("Breeding Prisma workflows", () => {
     });
     expect(await repo.findById(f.userId, id)).toMatchObject({
       outcomeNotes: null,
+    });
+  });
+
+  test("a high-risk assessment is read-only and does not block recording an actual mating", async () => {
+    const familyData = await family();
+    const { userId, maleId } = familyData;
+    const daughter = await animal(familyData, {
+      fatherId: maleId,
+      birthDate: "2020-01-01",
+    });
+    const pair = { userId, maleId, femaleId: daughter.id };
+    const before = await snapshots(userId);
+    await expect(
+      new EvaluateCrossUseCase(pedigree).execute(pair),
+    ).resolves.toMatchObject({
+      riskLevel: "HIGH",
+      relationship: "PARENT_OFFSPRING",
+      coi: 0.25,
+    });
+    expect(await snapshots(userId)).toEqual(before);
+    const matingDate = "2024-01-01";
+    await create.execute({ ...pair, status: "MATED", matingDate });
+    expect(await history.execute({ userId })).toMatchObject({
+      total: 1,
+      cycles: [
+        {
+          femaleId: daughter.id,
+          maleId,
+          status: "MATED",
+          matings: [{ matingDate }],
+        },
+      ],
     });
   });
 

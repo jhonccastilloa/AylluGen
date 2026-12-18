@@ -12,9 +12,7 @@ import { SyncPrismaUnitOfWork } from "../../src/infrastructure/database/SyncPris
 import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persistence/SyncPrismaReader";
 import { SyncDtoMapper } from "../../src/modules/sync/presentation/http/SyncDtoMapper";
 import { syncPushRequestSchema } from "../../src/modules/sync/presentation/http/syncSchema";
-
-const connectionString = process.env.SYNC_TEST_DATABASE_URL;
-export const syncIntegration = connectionString ? describe : describe.skip;
+import { testDatabaseOptions } from "./connection";
 
 export async function createSyncAccount(db: PrismaClient, dni: number) {
   const { id: userId } = await db.user.create({
@@ -35,13 +33,8 @@ export async function createSyncAccount(db: PrismaClient, dni: number) {
 }
 
 export async function createSyncDatabase() {
-  if (!connectionString) throw new Error("Missing SYNC_TEST_DATABASE_URL");
   const schema = `sync_test_${randomUUID().replaceAll("-", "")}`;
-  const options = {
-    connectionString,
-    connectionTimeoutMillis: 5000,
-    options: `-c search_path=${schema} -c statement_timeout=15000`,
-  };
+  const options = testDatabaseOptions(schema);
   const pool = new Pool(options);
   const db = new PrismaClient({ adapter: new PrismaPg(options, { schema }) });
   const close = async () => {

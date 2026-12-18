@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mapHttpError } from "../../src/presentation/errors/mapHttpError";
-import {
-  createSyncAccount,
-  createSyncDatabase,
-  syncIntegration,
-} from "./sync-database";
+import { createSyncAccount, createSyncDatabase } from "./sync-database";
 import example from "../../../../docs/sync/examples/sync-pull.json";
 
 const create = (...created: unknown[]) => ({
@@ -19,7 +15,7 @@ const remove = (...deleted: string[]) => ({
   deleted,
 });
 
-syncIntegration("Health Push with offline animal changes", () => {
+describe("Health Push with offline animal changes", () => {
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
   let dni = 88000000;
   beforeAll(async () => {
@@ -178,6 +174,35 @@ syncIntegration("Health Push with offline animal changes", () => {
       updated: [historical, cancelled],
       deleted: [],
     });
+  });
+
+  test("a newer visit blocks the offline sale and completion together until a reconciled retry", async () => {
+    const { push, pull, initial, sold, scheduled, completed } = await fixture();
+    await push({ ...initial, health_records: create(scheduled) });
+    const offline = await pull();
+    const revised = { ...scheduled, notes: "Segunda dosis" };
+    await push({ health_records: edit(revised) }, offline.timestamp);
+    const current = await pull();
+
+    await expect(
+      push(
+        { animals: edit(sold), health_records: edit(completed) },
+        offline.timestamp,
+      ),
+    ).rejects.toMatchObject({
+      code: "SYNC_CONFLICT",
+      target: { table: "health_records", id: scheduled.id },
+    });
+    expect(await pull()).toEqual(current);
+
+    const merged = { ...completed, notes: revised.notes };
+    await push(
+      { animals: edit(sold), health_records: edit(merged) },
+      current.timestamp,
+    );
+    const delta = await pull(current.timestamp);
+    expect(delta.changes.animals.updated).toEqual([sold]);
+    expect(delta.changes.health_records.updated).toEqual([merged]);
   });
 
   test("joint corrections replace old health dates, but untouched history is still enforced", async () => {

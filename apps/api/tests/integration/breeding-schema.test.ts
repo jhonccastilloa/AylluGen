@@ -3,11 +3,9 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
+import { testDatabaseOptions } from "./connection";
 
-const connectionString = process.env.BREEDING_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
-
-integration("Breeding PostgreSQL lifecycle migration", () => {
+describe("Breeding PostgreSQL lifecycle migration", () => {
   const schema = `breeding_test_${randomUUID().replaceAll("-", "")}`;
   let pool: Pool;
   let dni = 67000000;
@@ -54,11 +52,7 @@ integration("Breeding PostgreSQL lifecycle migration", () => {
     ).rows;
 
   beforeAll(async () => {
-    pool = new Pool({
-      connectionString,
-      connectionTimeoutMillis: 5000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    });
+    pool = new Pool(testDatabaseOptions(schema));
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const db = await pool.connect();
     try {

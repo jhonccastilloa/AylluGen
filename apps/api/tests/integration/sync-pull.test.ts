@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { createSyncDatabase, syncIntegration } from "./sync-database";
+import { createSyncDatabase } from "./sync-database";
 import {
   PullSyncUseCase,
   PushSyncUseCase,
@@ -12,7 +12,7 @@ import { SyncController } from "../../src/modules/sync/presentation/http/SyncCon
 import { syncPullResponseSchema } from "../../src/modules/sync/presentation/http/syncSchema";
 import example from "../../../../docs/sync/examples/sync-pull.json";
 
-syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
+describe("Sync Pull snapshots in PostgreSQL", () => {
   let close: () => Promise<void>;
   let pool: Pool;
   let db: PrismaClient;

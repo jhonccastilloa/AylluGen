@@ -12,17 +12,19 @@ import { RefreshTokenUseCase } from "@ayllugen/core/auth/application/use-cases/R
 import { UserPrismaRepository } from "../../src/modules/user/infrastructure/persistence/UserPrismaRepository";
 import { JwtTokenService } from "../../src/modules/auth/infrastructure/security/JwtTokenService";
 import { config } from "../../src/shared/constants/config";
+import { testDatabaseOptions } from "./connection";
 
-const connectionString = process.env.AUTH_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
-
-integration("Auth PostgreSQL transactions", () => {
+describe("Auth PostgreSQL transactions", () => {
   const schema = `auth_test_${randomUUID().replaceAll("-", "")}`;
   let pool: Pool;
   let db: PrismaClient;
   let repo: AuthPrismaRepository;
   const hash = (value: string) =>
     createHash("sha256").update(value).digest("hex");
+  const duplicateRefreshToken = {
+    code: "P2002",
+    meta: { modelName: "RefreshToken" },
+  };
   const previousUser = randomUUID();
   const previousId = randomUUID();
   const previousToken = jwt.sign(
@@ -34,11 +36,7 @@ integration("Auth PostgreSQL transactions", () => {
     (jwt.decode(previousToken) as jwt.JwtPayload).exp! * 1000,
   );
   beforeAll(async () => {
-    const options = {
-      connectionString,
-      connectionTimeoutMillis: 5_000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    };
+    const options = testDatabaseOptions(schema);
     pool = new Pool(options);
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const client = await pool.connect();
@@ -157,9 +155,9 @@ integration("Auth PostgreSQL transactions", () => {
       token: otherExpired.token,
       expiresAt: new Date(Date.now() + 60_000),
     });
-    await expect(repo.openSession(user, duplicate)).rejects.toMatchObject({
-      code: "P2002",
-    });
+    await expect(repo.openSession(user, duplicate)).rejects.toMatchObject(
+      duplicateRefreshToken,
+    );
     expect(
       await db.refreshToken.count({
         where: { userId: user.id, expiresAt: new Date(0) },
@@ -189,8 +187,16 @@ integration("Auth PostgreSQL transactions", () => {
           expiresAt: token.expiresAt,
         }),
       ),
-    ).rejects.toBeDefined();
+    ).rejects.toMatchObject(duplicateRefreshToken);
     expect(await db.user.findUnique({ where: { id: other.id } })).toBeNull();
+    expect(
+      await db.syncClock.findUnique({ where: { userId: other.id } }),
+    ).toBeNull();
+    expect(
+      await db.refreshToken.findUnique({
+        where: { tokenHash: hash(token.token) },
+      }),
+    ).toMatchObject({ userId: user.id, expiresAt: token.expiresAt });
   });
 
   test("allows independent sessions but only one winner when rotating the same token", async () => {
@@ -217,15 +223,17 @@ integration("Auth PostgreSQL transactions", () => {
     const first = session(user.id);
     const second = session(user.id);
     await repo.register(user, first);
-    await repo.openSession(user, second);
+    expect(await repo.openSession(user, second)).toBe(true);
+    const sessions = () =>
+      db.refreshToken.findMany({
+        where: { userId: user.id },
+        orderBy: { id: "asc" },
+      });
+    const before = await sessions();
     await expect(
       repo.rotateSession(user, first.token, second),
-    ).rejects.toBeDefined();
-    expect(
-      await db.refreshToken.findUnique({
-        where: { tokenHash: hash(first.token) },
-      }),
-    ).not.toBeNull();
+    ).rejects.toMatchObject(duplicateRefreshToken);
+    expect(await sessions()).toEqual(before);
   });
 
   test("password changes invalidate sessions despite racing login and refresh", async () => {

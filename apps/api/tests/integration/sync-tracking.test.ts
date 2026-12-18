@@ -3,11 +3,9 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool } from "pg";
 import type { PoolClient } from "pg";
+import { testDatabaseOptions } from "./connection";
 
-const connectionString = process.env.SYNC_TEST_DATABASE_URL;
-const integration = connectionString ? describe : describe.skip;
-
-integration("PostgreSQL change tracking for WatermelonDB", () => {
+describe("PostgreSQL change tracking for WatermelonDB", () => {
   const schema = `sync_test_${randomUUID().replaceAll("-", "")}`;
   const owner = randomUUID();
   const other = randomUUID();
@@ -73,11 +71,7 @@ integration("PostgreSQL change tracking for WatermelonDB", () => {
   }
 
   beforeAll(async () => {
-    pool = new Pool({
-      connectionString,
-      connectionTimeoutMillis: 5000,
-      options: `-c search_path=${schema} -c statement_timeout=15000`,
-    });
+    pool = new Pool(testDatabaseOptions(schema));
     await pool.query(`CREATE SCHEMA "${schema}"`);
     const client = await pool.connect();
     try {
