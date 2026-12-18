@@ -24,7 +24,7 @@ function project(
     ...fields(record.fields),
   });
   return {
-    created: changes.created.map(row),
+    created: [],
     updated: changes.updated.map(row),
     deleted: changes.deleted,
   };

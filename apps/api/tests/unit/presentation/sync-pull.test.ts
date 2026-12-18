@@ -109,7 +109,6 @@ describe("POST /api/sync/pull", () => {
         {
           table: "species",
           id,
-          createdVersion: 3,
           record: {
             id,
             clientCreatedAt: 0,

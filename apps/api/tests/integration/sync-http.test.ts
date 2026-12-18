@@ -6,13 +6,14 @@ import { buildInfrastructure } from "../../src/composition/infrastructure";
 import { SpeciePrismaUnitOfWork } from "../../src/infrastructure/database/SpeciePrismaUnitOfWork";
 import { SyncPrismaUnitOfWork } from "../../src/infrastructure/database/SyncPrismaUnitOfWork";
 import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persistence/SyncPrismaReader";
+import { SpeciePrismaRepository } from "../../src/modules/specie/infrastructure/persistence/SpeciePrismaRepository";
 import { syncPullResponseSchema } from "../../src/modules/sync/presentation/http/syncSchema";
 import { createSyncDatabase, syncIntegration } from "./sync-database";
 import example from "../../docs/examples/sync-pull.json";
 import incremental from "../../docs/examples/sync-push.json";
 import App from "../../src/server";
 
-syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
+syncIntegration("Sync over HTTP and PostgreSQL", () => {
   const infrastructure = buildInfrastructure();
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
   let server: Server;
@@ -24,6 +25,10 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
     const { controllers } = buildContainer({
       ...infrastructure,
       prisma: db,
+      repositories: {
+        ...infrastructure.repositories,
+        species: new SpeciePrismaRepository(db),
+      },
       syncReader: new SyncPrismaReader(db),
       syncUnitOfWork: new SyncPrismaUnitOfWork(db),
       specieUnitOfWork: new SpeciePrismaUnitOfWork(db),
@@ -85,7 +90,7 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
     const { push, pull } = await account();
     const initial = await pull();
     const changes = structuredClone(example.changes);
-    Object.assign(changes.animals.created[0], {
+    Object.assign(changes.animals.updated[0], {
       _status: "created",
       _changed: "code",
     });
@@ -117,12 +122,49 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
     expect((await pull()).timestamp).toBe(last.timestamp);
   });
 
+  test("REST and Push reject incompatible species before they can block the initial Pull", async () => {
+    const { request, push, pull } = await account();
+    const row = {
+      ...example.changes.species.updated[0],
+      id: randomUUID(),
+      description: "x".repeat(200),
+    };
+    const tooLong = { ...row, description: row.description + "x" };
+    const invalidId = "01234567-89ab-cdef-0123-456789abcdef";
+    const create = (record: typeof row) =>
+      push(1, { species: { created: [record], updated: [], deleted: [] } });
+
+    expect(
+      (
+        await request("species", {
+          name: row.name,
+          description: tooLong.description,
+        })
+      ).status,
+    ).toBe(400);
+    expect((await create(tooLong)).status).toBe(400);
+    expect(
+      (await request(`species/${invalidId}`, undefined, "GET")).status,
+    ).toBe(400);
+    expect((await create({ ...row, id: invalidId })).status).toBe(400);
+    expect((await pull()).timestamp).toBe(1);
+
+    await confirmed(await create(row));
+    const detail = await request(`species/${row.id}`, undefined, "GET");
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({
+      id: row.id,
+      description: row.description,
+    });
+    expect((await pull()).changes.species.updated).toEqual([row]);
+  });
+
   test("REST edits after Pull conflict only with submitted identities; a failed batch has no partial effects", async () => {
     const { request, push, pull } = await account();
     const a = await request("species", { name: "Ovino" });
     expect(a.status).toBe(201);
     const start = await pull();
-    const [row] = start.changes.species.created;
+    const [row] = start.changes.species.updated;
     expect(
       (await request(`species/${row.id}`, { name: "Ovejas" }, "PUT")).status,
     ).toBe(200);
@@ -136,7 +178,7 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
       table: "species",
       id: row.id,
     });
-    expect((await pull()).changes.species.created).toMatchObject([
+    expect((await pull()).changes.species.updated).toMatchObject([
       { name: "Ovejas" },
     ]);
     await confirmed(
@@ -165,7 +207,7 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
   test("the token determines ownership and future checkpoints do not advance the clock", async () => {
     const owner = await account(),
       other = await account();
-    const row = { ...example.changes.species.created[0], id: randomUUID() };
+    const row = { ...example.changes.species.updated[0], id: randomUUID() };
     const data = { species: { created: [row], updated: [], deleted: [] } };
     await confirmed(await owner.push(1, data));
     const reserved = await other.push(1, data);
@@ -174,7 +216,7 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
       code: "SYNC_ID_UNAVAILABLE",
     });
     const animal = {
-      ...example.changes.animals.created[0],
+      ...example.changes.animals.updated[0],
       id: randomUUID(),
       species_id: row.id,
     };
@@ -191,20 +233,20 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
     expect(future.status).toBe(409);
     expect(await future.json()).toMatchObject({ code: "SYNC_CURSOR_AHEAD" });
     expect((await other.pull()).timestamp).toBe(1);
-    expect((await owner.pull()).changes.species.created).toEqual([row]);
+    expect((await owner.pull()).changes.species.updated).toEqual([row]);
   });
 
   test("a history larger than 100 KiB is committed across multiple insert batches and replayed intact", async () => {
     const { push, pull } = await account();
-    const [specie] = example.changes.species.created;
+    const [specie] = example.changes.species.updated;
     const species = { ...specie, id: randomUUID() };
     const animal = {
-      ...example.changes.animals.created[0],
+      ...example.changes.animals.updated[0],
       id: randomUUID(),
       species_id: species.id,
     };
     const records = Array.from({ length: 505 }, () => ({
-      ...example.changes.health_records.created[0],
+      ...example.changes.health_records.updated[0],
       id: randomUUID(),
       animal_id: animal.id,
       notes: "a".repeat(300),
@@ -222,7 +264,7 @@ syncIntegration("WatermelonDB over HTTP and PostgreSQL", () => {
     expect(Buffer.byteLength(JSON.stringify(data))).toBeGreaterThan(100 * 1024);
     await confirmed(await push(1, data));
     const first = await pull();
-    expect(first.changes.health_records.created).toEqual(records);
+    expect(first.changes.health_records.updated).toEqual(records);
     await confirmed(await push(first.timestamp, data));
     expect((await pull(first.timestamp)).timestamp).toBe(first.timestamp);
   }, 30000);

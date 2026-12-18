@@ -17,12 +17,12 @@ syncIntegration("Species and Animal Push business rules", () => {
 
   const account = () => createSyncAccount(database.db, dni++);
   const species = (name = "Ovino") => ({
-    ...example.changes.species.created[0],
+    ...example.changes.species.updated[0],
     id: randomUUID(),
     name,
   });
   const animal = (species_id: string, code: string) => ({
-    ...example.changes.animals.created[0],
+    ...example.changes.animals.updated[0],
     id: randomUUID(),
     species_id,
     code,
@@ -59,15 +59,15 @@ syncIntegration("Species and Animal Push business rules", () => {
     const data = { animals: create(kid, mother, father), species: create(s) };
     await push(data);
     const first = await pull();
-    expect(first.changes.species.created).toEqual([{ ...s, name: "Vicuña" }]);
-    expect(first.changes.animals.created).toEqual(
+    expect(first.changes.species.updated).toEqual([{ ...s, name: "Vicuña" }]);
+    expect(first.changes.animals.updated).toEqual(
       expect.arrayContaining([
         { ...kid, code: "C1", crotal: "T1" },
         { ...mother, code: "M1" },
         { ...father, code: "P1" },
       ]),
     );
-    expect(first.changes.animals.created.at(-1)?.id).toBe(kid.id);
+    expect(first.changes.animals.updated.at(-1)?.id).toBe(kid.id);
     await push(data, first.timestamp);
     expect(await pull()).toEqual(first);
     await push(
@@ -79,7 +79,7 @@ syncIntegration("Species and Animal Push business rules", () => {
     expect(delta.changes.species.deleted).toEqual([s.id]);
   });
 
-  test("two-way swaps preserve identities, creation versions and only expose final values", async () => {
+  test("two-way swaps preserve identities and only expose final values", async () => {
     const { push, pull } = await account();
     const a = species("Vicuña"),
       b = species("Ovino");
@@ -135,7 +135,7 @@ syncIntegration("Species and Animal Push business rules", () => {
     expect((await pull()).timestamp).toBe(1);
     rows[9].code = "A9";
     await push({ species: create(s), animals: create(...rows) });
-    expect((await pull()).changes.animals.created).toHaveLength(10);
+    expect((await pull()).changes.animals.updated).toHaveLength(10);
   });
 
   test("unchanged rows keep Unicode names, codes and ear tags reserved until deletion", async () => {
@@ -172,10 +172,10 @@ syncIntegration("Species and Animal Push business rules", () => {
       since,
     );
     const result = await pull();
-    expect(result.changes.species.created).toMatchObject([
+    expect(result.changes.species.updated).toMatchObject([
       { id: replacement.id, name: "VICUÑA" },
     ]);
-    expect(result.changes.animals.created).toMatchObject([
+    expect(result.changes.animals.updated).toMatchObject([
       { id: next.id, code: "A1", crotal: "T1" },
     ]);
   });
@@ -236,7 +236,7 @@ syncIntegration("Species and Animal Push business rules", () => {
       { animals: { ...edit({ ...kid, mother_id: null }), deleted: [m.id] } },
       latest,
     );
-    expect((await pull()).changes.animals.created).toMatchObject([
+    expect((await pull()).changes.animals.updated).toMatchObject([
       { id: kid.id, mother_id: null },
     ]);
   });
@@ -337,12 +337,12 @@ syncIntegration("Species and Animal Push business rules", () => {
   test("a delivery with a contradictory calf rolls back all six collections", async () => {
     const { push, pull } = await account();
     const changes = structuredClone(example.changes);
-    changes.animals.created[1].birth_date = "2024-06-02";
+    changes.animals.updated[1].birth_date = "2024-06-02";
     await expect(push(changes)).rejects.toMatchObject({
       code: "BREEDING_OFFSPRING_CONFLICT",
       target: {
         table: "breeding_offspring",
-        id: changes.breeding_offspring.created[0].id,
+        id: changes.breeding_offspring.updated[0].id,
       },
     });
     expect((await pull()).timestamp).toBe(1);

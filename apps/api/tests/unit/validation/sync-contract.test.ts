@@ -9,7 +9,8 @@ import type { ISyncChangesDto } from "../../../src/modules/sync/presentation/htt
 
 const initial = { lastPulledAt: null, schemaVersion: 1, migration: null };
 const empty = { created: [], updated: [], deleted: [] };
-const animal = pull.changes.animals.created[0];
+const animal = pull.changes.animals.updated[0];
+const nonUuid = "01234567-89ab-cdef-0123-456789abcdef";
 const payload = (changes: unknown) => ({
   lastPulledAt: pull.timestamp,
   changes,
@@ -26,15 +27,30 @@ describe("WatermelonDB version 1 wire contract", () => {
     expect(update).toEqual(push);
     expect(update.lastPulledAt).toBe(timestamp);
     expect(update.changes.health_records?.updated[0]).toMatchObject({
-      id: changes.health_records.created[0].id,
+      id: changes.health_records.updated[0].id,
       scheduled_date: "2024-06-08",
       performed_date: "2024-06-09",
       status: "COMPLETED",
     });
-    expect(changes.breeding_offspring.created[0]).toMatchObject({
-      breeding_id: changes.breedings.created[0].id,
-      animal_id: changes.animals.created[1].id,
+    expect(changes.breeding_offspring.updated[0]).toMatchObject({
+      breeding_id: changes.breedings.updated[0].id,
+      animal_id: changes.animals.updated[1].id,
     });
+  });
+
+  test("only Push accepts nonempty created lists", () => {
+    for (const [table, { updated }] of Object.entries(pull.changes)) {
+      const changes = {
+        ...pull.changes,
+        [table]: { ...empty, created: updated },
+      };
+      expect(syncPushRequestSchema.safeParse(payload(changes)).success).toBe(
+        true,
+      );
+      expect(
+        syncPullResponseSchema.safeParse({ ...pull, changes }).success,
+      ).toBe(false);
+    }
   });
 
   test("only Pull accepts null and zero, and all version markers are safe integers", () => {
@@ -106,7 +122,7 @@ describe("WatermelonDB version 1 wire contract", () => {
     expect(
       syncPullResponseSchema.safeParse({
         ...pull,
-        changes: { ...pull.changes, animals },
+        changes: { ...pull.changes, animals: { ...empty, updated: [raw] } },
       }).success,
     ).toBe(false);
     for (const field of [
@@ -147,14 +163,20 @@ describe("WatermelonDB version 1 wire contract", () => {
       ).toBe(false);
   });
 
-  test("preserves historical catalog GUIDs and rejects incomplete records", () => {
-    const species_id = "01234567-89ab-cdef-0123-456789abcdef";
+  test("deletion IDs must be UUIDs in both directions", () => {
     const changes = {
-      animals: { ...empty, updated: [{ ...animal, species_id }] },
+      ...pull.changes,
+      species: { ...empty, deleted: [nonUuid] },
     };
-    expect(syncPushRequestSchema.parse(payload(changes)).changes).toEqual(
-      changes,
+    expect(syncPushRequestSchema.safeParse(payload(changes)).success).toBe(
+      false,
     );
+    expect(syncPullResponseSchema.safeParse({ ...pull, changes }).success).toBe(
+      false,
+    );
+  });
+
+  test("rejects incomplete records", () => {
     expect(
       syncPushRequestSchema.safeParse(
         payload({
@@ -166,8 +188,10 @@ describe("WatermelonDB version 1 wire contract", () => {
 
   test.each<[keyof ISyncChangesDto, object]>([
     ["species", { name: " " }],
+    ["species", { id: nonUuid }],
     ["species", { description: "x".repeat(201) }],
     ["animals", { id: "animal-1" }],
+    ["animals", { species_id: nonUuid }],
     ["animals", { birth_date: "2023-02-29" }],
     ["animals", { exit_date: "0000-01-01" }],
     ["animals", { created_at: "2024-02-29" }],
@@ -184,8 +208,8 @@ describe("WatermelonDB version 1 wire contract", () => {
     ["matings", { mating_date: null }],
     ["breeding_offspring", { animal_id: null }],
   ])("rejects malformed %s records in both directions", (table, invalid) => {
-    const row = { ...pull.changes[table].created[0], ...invalid };
-    const changes = { ...pull.changes, [table]: { ...empty, created: [row] } };
+    const row = { ...pull.changes[table].updated[0], ...invalid };
+    const changes = { ...pull.changes, [table]: { ...empty, updated: [row] } };
     expect(syncPushRequestSchema.safeParse(payload(changes)).success).toBe(
       false,
     );

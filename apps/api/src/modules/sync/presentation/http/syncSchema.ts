@@ -25,8 +25,7 @@ import type {
   ISyncRecordDto,
 } from "./syncDto";
 
-// The original species catalog assigned GUIDs without RFC version bits.
-const id = z.guid();
+const id = z.uuid();
 const date = z.iso.date().refine((value) => value >= "0001-01-01");
 const deviceTime = z.int().min(-62_135_596_800_000).max(253_402_300_799_999);
 const record = { id, created_at: deviceTime, updated_at: deviceTime };
@@ -104,7 +103,11 @@ function tableChanges<T extends ISyncRecordDto>(
     push ? z.preprocess(withoutLocalMetadata, schema) : schema,
   );
   return z
-    .strictObject({ created: rows, updated: rows, deleted: z.array(id) })
+    .strictObject({
+      created: push ? rows : rows.max(0),
+      updated: rows,
+      deleted: z.array(id),
+    })
     .superRefine((changes, ctx) => {
       const seen = new Set<string>();
       for (const group of ["created", "updated", "deleted"] as const) {

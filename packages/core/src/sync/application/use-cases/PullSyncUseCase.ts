@@ -8,7 +8,6 @@ export interface IPullSyncInput {
 }
 
 export interface ISyncTableResult {
-  created: ISyncRecord[];
   updated: ISyncRecord[];
   deleted: string[];
 }
@@ -19,7 +18,6 @@ export interface IPullSyncResult {
 }
 
 const empty = (): ISyncTableResult => ({
-  created: [],
   updated: [],
   deleted: [],
 });
@@ -53,14 +51,10 @@ export class PullSyncUseCase {
       matings: empty(),
       breeding_offspring: empty(),
     };
-    for (const { table, id, record, createdVersion } of records) {
-      if (!record) {
-        if (since !== 0) changes[table].deleted.push(id);
-      } else if (createdVersion > since) {
-        changes[table].created.push(record);
-      } else {
-        changes[table].updated.push(record);
-      }
+    for (const { table, id, record } of records) {
+      // Echoing a creation as an insert can undo a pending local deletion.
+      if (record) changes[table].updated.push(record);
+      else if (since !== 0) changes[table].deleted.push(id);
     }
     return { version, changes };
   }

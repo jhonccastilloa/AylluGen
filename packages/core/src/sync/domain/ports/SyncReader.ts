@@ -11,7 +11,6 @@ export interface ISyncSnapshot {
   version: number;
   records: readonly {
     table: SyncTable;
-    createdVersion: number;
     record: ISyncRecord | null;
     id: string;
   }[];

@@ -1,7 +1,8 @@
 {
   "changes": {
     "species": {
-      "created": [
+      "created": [],
+      "updated": [
         {
           "id": "11111111-1111-4111-8111-111111111111",
           "name": "Ovino",
@@ -10,11 +11,11 @@
           "updated_at": 1704067200000
         }
       ],
-      "updated": [],
       "deleted": []
     },
     "animals": {
-      "created": [
+      "created": [],
+      "updated": [
         {
           "id": "22222222-2222-4222-8222-222222222222",
           "code": "M01",
@@ -44,11 +45,11 @@
           "updated_at": 1717200000000
         }
       ],
-      "updated": [],
       "deleted": []
     },
     "health_records": {
-      "created": [
+      "created": [],
+      "updated": [
         {
           "id": "44444444-4444-4444-8444-444444444444",
           "animal_id": "33333333-3333-4333-8333-333333333333",
@@ -63,11 +64,11 @@
           "updated_at": 1717200000000
         }
       ],
-      "updated": [],
       "deleted": []
     },
     "breedings": {
-      "created": [
+      "created": [],
+      "updated": [
         {
           "id": "55555555-5555-4555-8555-555555555555",
           "female_id": "22222222-2222-4222-8222-222222222222",
@@ -84,11 +85,11 @@
           "updated_at": 1717200000000
         }
       ],
-      "updated": [],
       "deleted": []
     },
     "matings": {
-      "created": [
+      "created": [],
+      "updated": [
         {
           "id": "66666666-6666-4666-8666-666666666666",
           "breeding_id": "55555555-5555-4555-8555-555555555555",
@@ -99,11 +100,11 @@
           "updated_at": 1704412800000
         }
       ],
-      "updated": [],
       "deleted": []
     },
     "breeding_offspring": {
-      "created": [
+      "created": [],
+      "updated": [
         {
           "id": "77777777-7777-4777-8777-777777777777",
           "breeding_id": "55555555-5555-4555-8555-555555555555",
@@ -112,7 +113,6 @@
           "updated_at": 1717200000000
         }
       ],
-      "updated": [],
       "deleted": []
     }
   },

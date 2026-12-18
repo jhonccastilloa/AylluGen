@@ -29,15 +29,15 @@ syncIntegration("Health Push with offline animal changes", () => {
 
   async function fixture() {
     const account = await createSyncAccount(database.db, dni++);
-    const species = { ...example.changes.species.created[0], id: randomUUID() };
+    const species = { ...example.changes.species.updated[0], id: randomUUID() };
     const animal = {
-      ...example.changes.animals.created[0],
+      ...example.changes.animals.updated[0],
       id: randomUUID(),
       species_id: species.id,
     };
     const sold = { ...animal, status: "SOLD", exit_date: "2024-06-09" };
     const scheduled = {
-      ...example.changes.health_records.created[0],
+      ...example.changes.health_records.updated[0],
       id: randomUUID(),
       animal_id: animal.id,
     };
@@ -79,7 +79,7 @@ syncIntegration("Health Push with offline animal changes", () => {
     const changes = { health_records: create(vaccine, visit), ...initial };
     await push(changes);
     const first = await pull();
-    expect(first.changes.health_records.created).toEqual([
+    expect(first.changes.health_records.updated).toEqual([
       { ...vaccine, title: "Vacuna", notes: "Primera dosis" },
       { ...visit, cancellation_reason: "No disponible" },
     ]);
@@ -128,7 +128,7 @@ syncIntegration("Health Push with offline animal changes", () => {
       (await pull()).timestamp,
     );
     const after = await pull();
-    expect(after.changes.health_records.created).toEqual([task]);
+    expect(after.changes.health_records.updated).toEqual([task]);
     const newTask = { ...task, id: randomUUID() };
     for (const changes of [
       create(newTask),
@@ -150,7 +150,7 @@ syncIntegration("Health Push with offline animal changes", () => {
       { animals: edit(animal), health_records: create(newTask) },
       (await pull()).timestamp,
     );
-    expect((await pull()).changes.health_records.created).toHaveLength(2);
+    expect((await pull()).changes.health_records.updated).toHaveLength(2);
   });
 
   test("a new inactive animal may have earlier tasks; an existing inactive animal accepts historical care", async () => {
@@ -174,8 +174,8 @@ syncIntegration("Health Push with offline animal changes", () => {
       since,
     );
     expect((await pull(since)).changes.health_records).toEqual({
-      created: [historical],
-      updated: [cancelled],
+      created: [],
+      updated: [historical, cancelled],
       deleted: [],
     });
   });

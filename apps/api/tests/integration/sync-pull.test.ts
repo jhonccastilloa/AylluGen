@@ -57,8 +57,8 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
       matings,
       breeding_offspring,
     } = example.changes;
-    const [dam, kid] = animals.created;
-    const cycle = breedings.created[0];
+    const [dam, kid] = animals.updated;
+    const cycle = breedings.updated[0];
     const common = (row: {
       id: string;
       created_at: number;
@@ -68,9 +68,9 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
       clientCreatedAt: new Date(row.created_at),
       clientUpdatedAt: new Date(row.updated_at),
     });
-    const speciesId = species.created[0].id;
+    const speciesId = species.updated[0].id;
     await db.species.create({
-      data: { ...common(species.created[0]), userId, name: "Ovino" },
+      data: { ...common(species.updated[0]), userId, name: "Ovino" },
     });
     await db.animal.create({
       data: {
@@ -95,7 +95,7 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
     });
     await db.healthRecord.create({
       data: {
-        ...common(health_records.created[0]),
+        ...common(health_records.updated[0]),
         userId,
         animalId: kid.id,
         type: "CHECKUP",
@@ -117,14 +117,14 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
         stillbirths: 0,
         matings: {
           create: {
-            ...common(matings.created[0]),
+            ...common(matings.updated[0]),
             matingDate: new Date("2024-01-05"),
             method: "NATURAL",
           },
         },
         offspring: {
           create: {
-            ...common(breeding_offspring.created[0]),
+            ...common(breeding_offspring.updated[0]),
             animalId: kid.id,
           },
         },
@@ -149,20 +149,20 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
       expect(changes).toEqual({ created: [], updated: [], deleted: [] });
 
     await db.breedingOffspring.delete({
-      where: { id: breeding_offspring.created[0].id },
+      where: { id: breeding_offspring.updated[0].id },
     });
     await db.breeding.delete({ where: { id: cycle.id } });
     const delta = await pull(userId, initial.timestamp);
     expect(delta.changes.breedings.deleted).toEqual([cycle.id]);
-    expect(delta.changes.matings.deleted).toEqual([matings.created[0].id]);
+    expect(delta.changes.matings.deleted).toEqual([matings.updated[0].id]);
     expect(delta.changes.breeding_offspring.deleted).toEqual([
-      breeding_offspring.created[0].id,
+      breeding_offspring.updated[0].id,
     ]);
     expect(delta.changes.animals.deleted).toEqual([]);
     expect((await pull(userId)).changes.breedings.deleted).toEqual([]);
   });
 
-  test("isolates accounts, preserves inactive animals and classifies by the first creation version", async () => {
+  test("isolates accounts and returns new and edited rows together, including inactive animals", async () => {
     const userId = await account();
     const foreign = await account();
     const start = await pull(userId);
@@ -175,8 +175,8 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
       data: { name: "OVINO" },
     });
     const created = await pull(userId, start.timestamp);
-    expect(created.changes.species.created).toMatchObject([{ name: "OVINO" }]);
-    expect(created.changes.species.updated).toEqual([]);
+    expect(created.changes.species.created).toEqual([]);
+    expect(created.changes.species.updated).toMatchObject([{ name: "OVINO" }]);
     await db.species.update({
       where: { id: species.id },
       data: { description: "Activa" },
@@ -196,13 +196,13 @@ syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
     expect(delta.changes.species.updated).toMatchObject([
       { id: species.id, description: "Activa" },
     ]);
-    expect(delta.changes.animals.created.map((a) => a.status)).toEqual([
+    expect(delta.changes.animals.updated.map((a) => a.status)).toEqual([
       "SOLD",
       "DECEASED",
     ]);
     const other = await pull(foreign);
-    expect(other.changes.species.created).toMatchObject([{ name: "Ajena" }]);
-    expect(other.changes.animals.created).toEqual([]);
+    expect(other.changes.species.updated).toMatchObject([{ name: "Ajena" }]);
+    expect(other.changes.animals.updated).toEqual([]);
   });
 
   test("a change committed between clock and record reads is visible only on the following Pull", async () => {

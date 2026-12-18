@@ -28,8 +28,6 @@ export class SyncPrismaReader implements ISyncReader {
           select: {
             tableName: true,
             recordId: true,
-            createdVersion: true,
-            version: true,
             deleted: true,
             data: true,
           },
@@ -44,18 +42,15 @@ export class SyncPrismaReader implements ISyncReader {
       { isolationLevel: "RepeatableRead" },
     );
 
-    const records = rows.map(
-      ({ tableName, recordId: id, createdVersion, version, deleted, data }) => {
-        const table = SYNC_TABLES.find((name) => name === tableName);
-        if (!table || createdVersion < 1n || createdVersion > version)
-          throw new Error("Invalid synchronization metadata");
-        const entry = { table, id, createdVersion: Number(createdVersion) };
-        return {
-          ...entry,
-          record: deleted ? null : snapshotRecord(userId, table, id, data),
-        };
-      },
-    );
+    const records = rows.map(({ tableName, recordId: id, deleted, data }) => {
+      const table = SYNC_TABLES.find((name) => name === tableName);
+      if (!table) throw new Error("Invalid synchronization metadata");
+      return {
+        table,
+        id,
+        record: deleted ? null : snapshotRecord(userId, table, id, data),
+      };
+    });
     return { version, records };
   }
 }

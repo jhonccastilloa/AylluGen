@@ -23,7 +23,7 @@ export function registerSyncRoutes(
     security: [{ [bearerAuth.name]: [] }],
     summary: "Descargar los cambios de mi cuenta",
     description:
-      "Usar lastPulledAt null o 0 para la descarga inicial. Guardar timestamp después de aplicar los cambios completos y enviarlo en el siguiente Pull. Es una versión de la cuenta, no una fecha.",
+      "Usar lastPulledAt null o 0 para la descarga inicial. Las altas y ediciones llegan en updated; created siempre está vacío. Configurar WatermelonDB con sendCreatedAsUpdated: true. Guardar timestamp después de aplicar los cambios completos y enviarlo en el siguiente Pull. Es una versión de la cuenta, no una fecha.",
     request: {
       body: {
         required: true,
@@ -57,7 +57,7 @@ export function registerSyncRoutes(
       code: z.string(),
       error: z.string(),
       table: z.enum(SYNC_TABLES).optional(),
-      id: z.guid().optional(),
+      id: z.uuid().optional(),
       details: z
         .array(
           z.strictObject({ path: z.array(z.string()), message: z.string() }),

@@ -32,7 +32,7 @@ syncIntegration("Sync Push transaction in PostgreSQL", () => {
     );
   }
   const species = (name: string) => ({
-    ...example.changes.species.created[0],
+    ...example.changes.species.updated[0],
     id: randomUUID(),
     name,
   });
@@ -75,7 +75,7 @@ syncIntegration("Sync Push transaction in PostgreSQL", () => {
     });
     await store(owner, result.timestamp, example.changes);
     expect(await pull(owner)).toEqual(result);
-    const record = example.changes.health_records.created[0];
+    const record = example.changes.health_records.updated[0];
     const edit = {
       ...record,
       title: "Revisión corregida",
@@ -99,7 +99,7 @@ syncIntegration("Sync Push transaction in PostgreSQL", () => {
     const owner = await account();
     const row = species("Alpaca");
     await store(owner, 1, { species: { ...add(), updated: [row] } });
-    expect((await pull(owner)).changes.species.created).toEqual([row]);
+    expect((await pull(owner)).changes.species.updated).toEqual([row]);
     await expect(
       store(owner, 2, { species: add({ ...row, created_at: 0 }) }),
     ).rejects.toMatchObject({ code: "SYNC_IMMUTABLE_FIELD" });
@@ -222,7 +222,7 @@ syncIntegration("Sync Push transaction in PostgreSQL", () => {
     const owner = await account();
     const s = species("Ovino");
     const animal = {
-      ...example.changes.animals.created[0],
+      ...example.changes.animals.updated[0],
       id: randomUUID(),
       species_id: s.id,
       mother_id: randomUUID(),

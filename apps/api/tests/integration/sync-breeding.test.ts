@@ -30,21 +30,21 @@ syncIntegration("Breeding Push and final animal history", () => {
   async function fixture() {
     const account = await createSyncAccount(database.db, dni++);
     const src = example.changes;
-    const species = { ...src.species.created[0], id: randomUUID() };
+    const species = { ...src.species.updated[0], id: randomUUID() };
     const dam = {
-      ...src.animals.created[0],
+      ...src.animals.updated[0],
       id: randomUUID(),
       species_id: species.id,
     };
     const sire = { ...dam, id: randomUUID(), code: "P01", sex: "MALE" };
     const kid = {
-      ...src.animals.created[1],
+      ...src.animals.updated[1],
       id: randomUUID(),
       species_id: species.id,
       mother_id: dam.id,
     };
     const delivery = {
-      ...src.breedings.created[0],
+      ...src.breedings.updated[0],
       id: randomUUID(),
       female_id: dam.id,
     };
@@ -62,12 +62,12 @@ syncIntegration("Breeding Push and final animal history", () => {
       expected_delivery_date: null,
     };
     const mating = {
-      ...src.matings.created[0],
+      ...src.matings.updated[0],
       id: randomUUID(),
       breeding_id: delivery.id,
     };
     const link = {
-      ...src.breeding_offspring.created[0],
+      ...src.breeding_offspring.updated[0],
       id: randomUUID(),
       breeding_id: delivery.id,
       animal_id: kid.id,
@@ -105,7 +105,7 @@ syncIntegration("Breeding Push and final animal history", () => {
     await push(example.changes, first.timestamp);
     expect(await pull()).toEqual(first);
     const event = {
-      ...example.changes.matings.created[0],
+      ...example.changes.matings.updated[0],
       notes: "  Corregido  ",
       updated_at: 1704412801000,
     };
@@ -151,12 +151,20 @@ syncIntegration("Breeding Push and final animal history", () => {
     };
     await push(data, cursor);
     const delta = await pull(cursor);
-    expect(delta.changes.breedings.created).toEqual([next]);
-    expect(delta.changes.breedings.updated).toEqual([
-      { ...final, confirmation_notes: "Confirmada", outcome_notes: "Gemelos" },
-    ]);
-    expect(delta.changes.breeding_offspring.created).toHaveLength(2);
-    expect(delta.changes.matings.created).toHaveLength(2);
+    expect(delta.changes.breedings.created).toEqual([]);
+    expect(delta.changes.breedings.updated).toHaveLength(2);
+    expect(delta.changes.breedings.updated).toEqual(
+      expect.arrayContaining([
+        next,
+        {
+          ...final,
+          confirmation_notes: "Confirmada",
+          outcome_notes: "Gemelos",
+        },
+      ]),
+    );
+    expect(delta.changes.breeding_offspring.updated).toHaveLength(2);
+    expect(delta.changes.matings.updated).toHaveLength(2);
     await push(data, delta.timestamp);
     expect(await since()).toBe(delta.timestamp);
   });
@@ -234,7 +242,7 @@ syncIntegration("Breeding Push and final animal history", () => {
       breedings: create(outcome),
       matings: create(mating),
     });
-    expect((await pull()).changes.breedings.created).toEqual([outcome]);
+    expect((await pull()).changes.breedings.updated).toEqual([outcome]);
   });
 
   test("a sale preserves the earlier opening; an already inactive female only permits direct historical delivery", async () => {
@@ -274,8 +282,8 @@ syncIntegration("Breeding Push and final animal history", () => {
     };
     await push(changes);
     const first = await pull(1);
-    expect(first.changes.animals).toEqual(create(sold));
-    expect(first.changes.breedings).toEqual(create(mated));
+    expect(first.changes.animals).toEqual(edit(sold));
+    expect(first.changes.breedings).toEqual(edit(mated));
     await push(changes, first.timestamp);
     expect(await since()).toBe(first.timestamp);
   });
@@ -393,7 +401,7 @@ syncIntegration("Breeding Push and final animal history", () => {
       },
       before.timestamp,
     );
-    expect((await pull()).changes.breeding_offspring.created).toEqual([
+    expect((await pull()).changes.breeding_offspring.updated).toEqual([
       duplicate,
     ]);
   });
@@ -416,7 +424,7 @@ syncIntegration("Breeding Push and final animal history", () => {
     expect(delta.changes.matings).toEqual(remove(mating.id));
     expect(delta.changes.animals).toEqual(create());
     await push(changes, delta.timestamp);
-    expect((await pull()).changes.animals.created).toContainEqual(kid);
+    expect((await pull()).changes.animals.updated).toContainEqual(kid);
   });
 
   test("retained cycles protect referenced animals; deleting the last one releases the reference", async () => {
@@ -436,7 +444,7 @@ syncIntegration("Breeding Push and final animal history", () => {
       { animals: remove(dam.id), breedings: remove(pregnant.id) },
       before.timestamp,
     );
-    expect((await pull()).changes.animals.created).toEqual([]);
+    expect((await pull()).changes.animals.updated).toEqual([]);
   });
 
   test("a foreign breeding or parent is indistinguishable from a missing one", async () => {
