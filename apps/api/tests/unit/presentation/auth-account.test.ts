@@ -236,6 +236,43 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
     ).toBe(200);
   });
 
+  test.each([
+    ["ASCII", "Aa1!" + "a".repeat(68)],
+    ["multibyte", "Aa1!" + "é".repeat(34)],
+  ])(
+    "login and password changes enforce the 72-byte UTF-8 limit (%s)",
+    async (_, exact) => {
+      const dni = "12345678";
+      const registered = await post("register", { dni, password: exact });
+      expect(registered.status).toBe(201);
+      const { accessToken, refreshToken } = authResponseSchema.parse(
+        await registered.json(),
+      );
+      const change = (currentPassword: string) =>
+        post(
+          "change-password",
+          { currentPassword, newPassword: password },
+          accessToken,
+        );
+
+      const oversized = exact + "x";
+      for (const response of [
+        await post("login", { dni, password: oversized }),
+        await change(oversized),
+      ]) {
+        expect(response.status).toBe(401);
+        expect(await response.json()).toEqual({
+          code: "INVALID_CREDENTIALS",
+          error: "Credenciales inválidas.",
+        });
+      }
+      expect([...sessions.keys()]).toEqual([refreshToken]);
+      expect((await post("login", { dni, password: exact })).status).toBe(200);
+      expect((await change(exact)).status).toBe(204);
+      expect(sessions.size).toBe(0);
+    },
+  );
+
   test("changes passwords with current credentials and invalidates all refresh sessions only for that user", async () => {
     const first = await register();
     const second = (await (

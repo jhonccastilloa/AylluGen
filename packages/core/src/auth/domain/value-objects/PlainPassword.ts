@@ -7,10 +7,14 @@ export class PlainPassword {
     this.#value = value;
   }
 
+  static exceedsByteLimit(value: string): boolean {
+    return new TextEncoder().encode(value).length > 72;
+  }
+
   static create(value: string): PlainPassword {
     if (
       value.length < 8 ||
-      new TextEncoder().encode(value).length > 72 ||
+      PlainPassword.exceedsByteLimit(value) ||
       !/[A-Z]/.test(value) ||
       !/[a-z]/.test(value) ||
       !/[0-9]/.test(value) ||
