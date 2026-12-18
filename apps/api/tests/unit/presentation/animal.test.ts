@@ -1,26 +1,13 @@
-import express from "express";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createHttpApi, expectError } from "./httpApi";
 import { randomUUID } from "node:crypto";
 import { AnimalMemoryRepository } from "../../../../../tests/helpers/AnimalMemoryRepository";
 import { AnimalMemoryUnitOfWork } from "../../../../../tests/helpers/AnimalMemoryUnitOfWork";
 import { buildInfrastructure } from "../../../src/composition/infrastructure";
-import { buildContainer } from "../../../src/composition/container";
-import { createRoutes } from "../../../src/presentation/routes";
 import {
   animalResponseSchema,
   animalDetailResponseSchema,
   animalPageResponseSchema,
 } from "../../../src/modules/animal/presentation/http/animalSchema";
-import { JwtTokenService } from "../../../src/modules/auth/infrastructure/security/JwtTokenService";
-import { config } from "../../../src/shared/constants/config";
-import { makeErrorHandler } from "../../../src/presentation/middlewares/http-error.middleware";
-import type { ILogger } from "../../../src/shared/logging/Logger";
-import {
-  OpenAPIRegistry,
-  OpenApiGeneratorV3,
-} from "@asteasolutions/zod-to-openapi";
-import { registerAnimalsRoutes } from "../../../src/infrastructure/openapi/features/animals.openapi";
 
 describe("Animal HTTP and business rules", () => {
   const repo = new AnimalMemoryRepository();
@@ -29,25 +16,18 @@ describe("Animal HTTP and business rules", () => {
   const other = randomUUID();
   const speciesId = randomUUID();
   const otherSpeciesId = randomUUID();
-  const tokens = new JwtTokenService(config);
-  const token = tokens.issue({ userId: owner }).accessToken;
-  const otherToken = tokens.issue({ userId: other }).accessToken;
-  let server: Server;
-  let base: string;
-  beforeAll(async () => {
-    const infrastructure = buildInfrastructure();
-    infrastructure.repositories.animals = repo;
-    infrastructure.animalUnitOfWork = unitOfWork;
-    const { controllers } = buildContainer(infrastructure);
-    const app = express();
-    app.use(express.json());
-    app.use("/api", createRoutes(controllers));
-    app.use(makeErrorHandler({ error: jest.fn() } as unknown as ILogger));
-    server = await new Promise<Server>((resolve) => {
-      const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
-    });
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/animals`;
-  });
+  const infrastructure = buildInfrastructure();
+  infrastructure.repositories.animals = repo;
+  infrastructure.animalUnitOfWork = unitOfWork;
+  const token = infrastructure.tokens.issue({ userId: owner }).accessToken;
+  const otherToken = infrastructure.tokens.issue({ userId: other }).accessToken;
+  const { start, close, request } = createHttpApi(
+    infrastructure,
+    "/animals",
+    token,
+  );
+  beforeAll(start);
+  afterAll(close);
   beforeEach(() => {
     repo.animals.clear();
     unitOfWork.species.clear();
@@ -56,26 +36,6 @@ describe("Animal HTTP and business rules", () => {
     unitOfWork.species.set(speciesId, owner);
     unitOfWork.species.set(otherSpeciesId, other);
   });
-  afterAll(async () => {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  });
-
-  const request = (
-    method: string,
-    path = "",
-    body?: unknown,
-    bearer: string | null = token,
-  ) =>
-    fetch(`${base}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
   const create = async (
     changes: Record<string, unknown> = {},
     bearer = token,
@@ -88,14 +48,6 @@ describe("Animal HTTP and business rules", () => {
     );
     expect(response.status).toBe(201);
     return animalResponseSchema.parse(await response.json());
-  };
-  const expectError = async (
-    response: Response,
-    status: number,
-    code?: string,
-  ) => {
-    expect(response.status).toBe(status);
-    if (code) expect(await response.json()).toMatchObject({ code });
   };
 
   test("normalizes identifiers, returns date-only values and excludes internal fields", async () => {
@@ -128,24 +80,25 @@ describe("Animal HTTP and business rules", () => {
 
   test("enforces ownership and authentication for reads, mutations, species and parents", async () => {
     const animal = await create();
-    await expectError(await request("GET", "", undefined, null), 401);
     await expectError(
-      await request("GET", `/${animal.id}`, undefined, otherToken),
-      404,
-      "ANIMAL_NOT_FOUND",
+      request("GET", "", undefined, null),
+      401,
+      "AUTHENTICATION_ERROR",
     );
-    await expectError(
-      await request("PUT", `/${animal.id}`, { code: "OTHER" }, otherToken),
-      404,
-    );
-    await expectError(
-      await request("DELETE", `/${animal.id}`, undefined, otherToken),
-      404,
-    );
-    await expectError(
-      await request("GET", `/${animal.id}/children`, undefined, otherToken),
-      404,
-    );
+    const path = `/${animal.id}`;
+    for (const [method, target, body] of [
+      ["GET", path],
+      ["PUT", path, { code: "OTHER" }],
+      ["DELETE", path],
+      ["GET", `${path}/children`],
+    ] as const) {
+      await expectError(
+        request(method, target, body, otherToken),
+        404,
+        "ANIMAL_NOT_FOUND",
+      );
+    }
+    expect(repo.animals.get(animal.id)?.code).toBe(animal.code);
     await expectError(
       await request("POST", "", {
         code: "X",
@@ -187,6 +140,7 @@ describe("Animal HTTP and business rules", () => {
     await expectError(
       await request("PUT", `/${second.id}`, { code: "a" }),
       409,
+      "ANIMAL_DUPLICATE_CODE",
     );
     const otherAnimal = await create(
       { code: "A", crotal: "TAG", speciesId: otherSpeciesId },
@@ -274,14 +228,16 @@ describe("Animal HTTP and business rules", () => {
       400,
       "ANIMAL_INVALID_DATES",
     );
-    for (const birthDate of [
-      "2099-01-01",
-      "2023-02-29",
-      "2020-01-01T00:00:00Z",
-    ]) {
+    await expectError(
+      request("PUT", `/${child.id}`, { birthDate: "2099-01-01" }),
+      400,
+      "ANIMAL_INVALID_DATES",
+    );
+    for (const birthDate of ["2023-02-29", "2020-01-01T00:00:00Z"]) {
       await expectError(
         await request("PUT", `/${child.id}`, { birthDate }),
         400,
+        "VALIDATION_ERROR",
       );
     }
   });
@@ -329,6 +285,7 @@ describe("Animal HTTP and business rules", () => {
     await expectError(
       await request("PUT", `/${animal.id}`, { exitDate: "2021-01-01" }),
       400,
+      "ANIMAL_INVALID_DATES",
     );
     await expectError(
       await request("PUT", `/${animal.id}`, {
@@ -336,16 +293,19 @@ describe("Animal HTTP and business rules", () => {
         exitDate: "2019-01-01",
       }),
       400,
+      "ANIMAL_INVALID_DATES",
     );
     const sold = await request("PUT", `/${animal.id}`, {
       status: "SOLD",
       exitDate: "2021-01-01",
     });
+    expect(sold.status).toBe(200);
     expect(await sold.json()).toMatchObject({
       status: "SOLD",
       exitDate: "2021-01-01",
     });
     const active = await request("PUT", `/${animal.id}`, { status: "ACTIVE" });
+    expect(active.status).toBe(200);
     expect(await active.json()).toMatchObject({
       status: "ACTIVE",
       exitDate: null,
@@ -419,7 +379,11 @@ describe("Animal HTTP and business rules", () => {
       { sex: "UNKNOWN" },
       { createdAt: new Date().toISOString() },
     ]) {
-      await expectError(await request("PUT", `/${animal.id}`, body), 400);
+      await expectError(
+        request("PUT", `/${animal.id}`, body),
+        400,
+        "VALIDATION_ERROR",
+      );
     }
     for (const query of [
       "limit=101",
@@ -428,7 +392,7 @@ describe("Animal HTTP and business rules", () => {
       "sex=UNKNOWN",
       "limit=abc",
     ]) {
-      await expectError(await request("GET", `?${query}`), 400);
+      await expectError(request("GET", `?${query}`), 400, "VALIDATION_ERROR");
     }
   });
 
@@ -456,24 +420,6 @@ describe("Animal HTTP and business rules", () => {
       await request("GET", `/${parent.id}/children?status=ALL`),
       400,
       "VALIDATION_ERROR",
-    );
-  });
-
-  test("OpenAPI describes the active operations and date-only contracts", () => {
-    const registry = new OpenAPIRegistry();
-    registerAnimalsRoutes(registry, { name: "bearerAuth" });
-    const doc = new OpenApiGeneratorV3(registry.definitions).generateDocument({
-      openapi: "3.0.0",
-      info: { title: "Animal", version: "1" },
-    });
-    expect(Object.keys(doc.paths)).toEqual([
-      "/api/animals",
-      "/api/animals/{id}",
-      "/api/animals/{id}/children",
-    ]);
-    expect(JSON.stringify(doc)).toContain('"format":"date"');
-    expect(doc.paths["/api/animals/{id}"]?.delete?.responses).toHaveProperty(
-      "409",
     );
   });
 });

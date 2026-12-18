@@ -1,16 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import express from "express";
+import { createHttpApi, expectError } from "./httpApi";
 import {
   CreateAnimalUseCase,
   UpdateAnimalUseCase,
 } from "@ayllugen/core/animal/application/use-cases/index";
-import { buildContainer } from "../../../src/composition/container";
 import { buildInfrastructure } from "../../../src/composition/infrastructure";
-import { createRoutes } from "../../../src/presentation/routes";
-import { makeErrorHandler } from "../../../src/presentation/middlewares/http-error.middleware";
-import type { ILogger } from "../../../src/shared/logging/Logger";
 import { breedingMemory } from "../../../../../tests/helpers/breedingMemory";
 import {
   breedingResponseSchema,
@@ -28,8 +22,11 @@ describe("Breeding HTTP contract with real use cases", () => {
   const foreign = infrastructure.tokens.issue({ userId: other }).accessToken;
   const matingDate = "2023-10-01";
   const deliveryDate = "2024-02-29";
-  let server: Server;
-  let base: string;
+  const { start, close, request } = createHttpApi(
+    infrastructure,
+    "/breedings",
+    token,
+  );
   let stores: ReturnType<typeof breedingMemory>;
   let parents: { maleId: string; femaleId: string };
 
@@ -61,42 +58,10 @@ describe("Breeding HTTP contract with real use cases", () => {
       loadPedigree: async (owner) =>
         [...stores.animals.animals.values()].filter((a) => a.userId === owner),
     };
-    const app = express();
-    app.use(express.json());
-    app.use("/api", createRoutes(buildContainer(infrastructure).controllers));
-    app.use(makeErrorHandler({ error: jest.fn() } as unknown as ILogger));
-    server = await new Promise<Server>((resolve) => {
-      const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
-    });
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/breedings`;
+    await start();
   });
-  afterEach(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
+  afterEach(close);
 
-  const request = (
-    method: string,
-    path = "",
-    body?: unknown,
-    bearer: string | null = token,
-  ) =>
-    fetch(base + path, {
-      method,
-      headers: {
-        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  const expectError = async (
-    pending: Promise<Response>,
-    status: number,
-    code: string,
-  ) => {
-    const response = await pending;
-    expect(response.status).toBe(status);
-    expect(await response.json()).toMatchObject({ code });
-  };
   const cycle = async (
     method: string,
     path: string,
@@ -447,11 +412,13 @@ describe("Breeding HTTP contract with real use cases", () => {
       code: "child",
       sex: "FEMALE",
     });
+    expect(born.status).toBe(201);
     const { animal } = offspringResponseSchema.parse(await born.json());
     const projected = await request("POST", "/calculate-coi", {
       maleId: parents.maleId,
       femaleId: animal.id,
     });
+    expect(projected.status).toBe(200);
     expect(
       assessmentResponseSchema.parse(await projected.json()),
     ).toMatchObject({
@@ -460,6 +427,7 @@ describe("Breeding HTTP contract with real use cases", () => {
       riskLevel: "HIGH",
     });
     const individual = await request("GET", `/inbreeding/${animal.id}`);
+    expect(individual.status).toBe(200);
     expect(
       assessmentResponseSchema.parse(await individual.json()),
     ).toMatchObject({

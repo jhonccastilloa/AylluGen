@@ -1,33 +1,13 @@
-import express from "express";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createHttpApi } from "./httpApi";
+import { buildInfrastructure } from "../../../src/composition/infrastructure";
 import { randomUUID } from "node:crypto";
 import { UserEntity } from "@ayllugen/core/user/domain/entities/UserEntity";
 import type { IUserRepository } from "@ayllugen/core/user/domain/ports/UserRepository";
 import type { IAuthRepository } from "@ayllugen/core/auth/domain/ports/AuthRepository";
 import type { RefreshTokenEntity } from "@ayllugen/core/auth/domain/entities/RefreshTokenEntity";
-import {
-  ChangePasswordUseCase,
-  LoginUseCase,
-  LogoutUseCase,
-  RefreshTokenUseCase,
-  RegisterUseCase,
-} from "@ayllugen/core/auth/application/use-cases/index";
-import { GetMyAccountUseCase } from "@ayllugen/core/user/application/use-cases/index";
-import { AuthController } from "../../../src/modules/auth/presentation/http/AuthController";
 import { authResponseSchema } from "../../../src/modules/auth/presentation/http/authSchema";
-import { UserController } from "../../../src/modules/user/presentation/http/UserController";
-import { createAuthRouter } from "../../../src/modules/auth/presentation/http/AuthRouter";
-import { createUserRouter } from "../../../src/modules/user/presentation/http/UserRouter";
-import { BcryptPasswordHasher } from "../../../src/modules/auth/infrastructure/security/BcryptPasswordHasher";
-import { JwtTokenService } from "../../../src/modules/auth/infrastructure/security/JwtTokenService";
-import { makeErrorHandler } from "../../../src/presentation/middlewares/http-error.middleware";
-import type { ILogger } from "../../../src/shared/logging/Logger";
-import { config } from "../../../src/shared/constants/config";
 
 describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
-  let server: Server;
-  let base: string;
   const accounts = new Map<string, UserEntity>();
   const sessions = new Map<string, RefreshTokenEntity>();
   const users: IUserRepository = {
@@ -80,54 +60,20 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
     },
   };
   const password = "Password123!";
-  const tokens = new JwtTokenService(config);
-  beforeAll(async () => {
-    const hashes = new BcryptPasswordHasher();
-    const controller = new AuthController({
-      registerUseCase: new RegisterUseCase(users, auth, hashes, tokens, {
-        generate: randomUUID,
-      }),
-      loginUseCase: new LoginUseCase(users, auth, hashes, tokens),
-      refreshTokenUseCase: new RefreshTokenUseCase(users, auth, tokens),
-      logoutUseCase: new LogoutUseCase(auth),
-      changePasswordUseCase: new ChangePasswordUseCase(users, auth, hashes),
-    });
-    const app = express();
-    app.use(express.json());
-    app.use("/api/auth", createAuthRouter(controller));
-    app.use(
-      "/api/users",
-      createUserRouter(
-        new UserController({
-          getMyAccountUseCase: new GetMyAccountUseCase(users),
-        }),
-      ),
-    );
-    app.use(makeErrorHandler({ error: jest.fn() } as unknown as ILogger));
-    server = await new Promise<Server>((resolve) => {
-      const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
-    });
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
-  });
+  const infrastructure = buildInfrastructure();
+  infrastructure.repositories.users = users;
+  infrastructure.repositories.auth = auth;
+  const { start, close, request } = createHttpApi(infrastructure, "");
+  beforeAll(start);
+  afterAll(close);
   beforeEach(() => {
     accounts.clear();
     sessions.clear();
   });
-  afterAll(async () => {
-    await new Promise<void>((resolve, reject) =>
-      server.close((err) => (err ? reject(err) : resolve())),
-    );
-  });
-
   const post = (route: string, body: unknown, token?: string) =>
-    fetch(`${base}/auth/${route}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify(body),
-    });
+    request("POST", `/auth/${route}`, body, token);
+  const get = (path: string, token?: string) =>
+    request("GET", `/users/${path}`, undefined, token);
   const register = async (dni = "12345678") => {
     const response = await post("register", { dni, password });
     expect(response.status).toBe(201);
@@ -137,22 +83,17 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
   test("registers and reads only my account, with no password or hash in responses", async () => {
     const session = await register();
     const other = await register("87654321");
-    const response = await fetch(`${base}/users/me?userId=${other.user.id}`, {
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-    });
+    const response = await get(
+      `me?userId=${other.user.id}`,
+      session.accessToken,
+    );
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).toMatchObject(session.user);
     expect(JSON.stringify(body)).not.toMatch(/password|hash|props/i);
     expect(JSON.stringify(session)).not.toMatch(/password|hash|props/i);
-    expect((await fetch(`${base}/users/me`)).status).toBe(401);
-    expect(
-      (
-        await fetch(`${base}/users/${other.user.id}`, {
-          headers: { Authorization: `Bearer ${session.accessToken}` },
-        })
-      ).status,
-    ).toBe(404);
+    expect((await get("me")).status).toBe(401);
+    expect((await get(other.user.id, session.accessToken)).status).toBe(404);
     expect((await post("register", { dni: "12345678", password })).status).toBe(
       409,
     );
@@ -316,13 +257,7 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
         })
       ).status,
     ).toBe(200);
-    expect(
-      (
-        await fetch(`${base}/users/me`, {
-          headers: { Authorization: `Bearer ${first.accessToken}` },
-        })
-      ).status,
-    ).toBe(200);
+    expect((await get("me", first.accessToken)).status).toBe(200);
   });
 
   test("rejects invalid identities, weak or oversized UTF-8 passwords, and access tokens used for refresh", async () => {
@@ -330,7 +265,7 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
       expect((await post("register", { dni: invalid, password })).status).toBe(
         400,
       );
-    for (const invalid of ["short", "A1!" + "é".repeat(35)])
+    for (const invalid of ["short", "Aa1!" + "é".repeat(34) + "x"])
       expect(
         (await post("register", { dni: "12345678", password: invalid })).status,
       ).toBe(400);
@@ -345,15 +280,12 @@ describe("User/Auth HTTP contract with real JWT and bcrypt", () => {
       password: "Wrong123!",
     });
     expect(unknown.status).toBe(401);
+    expect(incorrect.status).toBe(401);
     expect(await unknown.json()).toEqual(await incorrect.json());
     expect(incorrect.headers.get("WWW-Authenticate")).toBe("Bearer");
-    const missing = tokens.issue({ userId: randomUUID() }).accessToken;
-    expect(
-      (
-        await fetch(`${base}/users/me`, {
-          headers: { Authorization: `Bearer ${missing}` },
-        })
-      ).status,
-    ).toBe(404);
+    const missing = infrastructure.tokens.issue({
+      userId: randomUUID(),
+    }).accessToken;
+    expect((await get("me", missing)).status).toBe(404);
   });
 });

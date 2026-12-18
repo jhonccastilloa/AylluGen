@@ -1,25 +1,14 @@
-import express from "express";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createHttpApi, expectError } from "./httpApi";
+import { buildInfrastructure } from "../../../src/composition/infrastructure";
 import { JsonWebTokenError, TokenExpiredError, sign } from "jsonwebtoken";
 import { SpecieError } from "@ayllugen/core/species/domain/errors/SpecieError";
 import { DomainError } from "@ayllugen/core/errors/domain";
 import type { DomainErrorKind } from "@ayllugen/core/errors/domain";
 import type { SpecieErrorCode } from "@ayllugen/core/species/domain/errors/SpecieError";
 import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
-import type { ISpecieUnitOfWork } from "@ayllugen/core/species/application/ports/SpecieUnitOfWork";
-import { CreateSpecieUseCase } from "@ayllugen/core/species/application/use-cases/CreateSpecieUseCase";
-import { DeleteSpecieUseCase } from "@ayllugen/core/species/application/use-cases/DeleteSpecieUseCase";
-import { GetSpecieUseCase } from "@ayllugen/core/species/application/use-cases/GetSpecieUseCase";
-import { ListSpecieUseCase } from "@ayllugen/core/species/application/use-cases/ListSpecieUseCase";
-import { UpdateSpecieUseCase } from "@ayllugen/core/species/application/use-cases/UpdateSpecieUseCase";
-import { SpecieController } from "../../../src/modules/specie/presentation/http/SpecieController";
-import { createSpecieRouter } from "../../../src/modules/specie/presentation/http/SpecieRouter";
 import { mapHttpError } from "../../../src/presentation/errors/mapHttpError";
 import { makeErrorHandler } from "../../../src/presentation/middlewares/http-error.middleware";
-import { makeRequestLogger } from "../../../src/presentation/middlewares/request-logger.middleware";
 import type { ILogger } from "../../../src/shared/logging/Logger";
-import { JwtTokenService } from "../../../src/modules/auth/infrastructure/security/JwtTokenService";
 import { config } from "../../../src/shared/constants/config";
 import { Prisma } from "../../../src/infrastructure/database/prisma/generated/client";
 const logger: ILogger = {
@@ -104,9 +93,7 @@ describe("Species error translation", () => {
 });
 
 describe("Species HTTP error flow", () => {
-  let server: Server;
   let baseUrl: string;
-  let token: string;
   const generatedId = "550e8400-e29b-41d4-a716-446655440000";
   const repository: jest.Mocked<ISpecieRepository> = {
     list: jest.fn(),
@@ -118,39 +105,21 @@ describe("Species HTTP error flow", () => {
     delete: jest.fn(),
   };
 
+  const infrastructure = buildInfrastructure();
+  infrastructure.repositories.species = repository;
+  infrastructure.idGenerator = { generate: () => generatedId };
+  infrastructure.specieUnitOfWork = {
+    withOwnerTransaction: (_, operation) => operation({ species: repository }),
+  };
+  const token = infrastructure.tokens.issue({ userId: "owner" }).accessToken;
+  const api = createHttpApi(infrastructure, "/species", token, logger);
   beforeAll(async () => {
-    const unit: ISpecieUnitOfWork = {
-      withOwnerTransaction: (_, operation) =>
-        operation({ species: repository }),
-    };
-    const controller = new SpecieController({
-      createSpecieUseCase: new CreateSpecieUseCase(unit, {
-        generate: () => generatedId,
-      }),
-      getSpecieUseCase: new GetSpecieUseCase(repository),
-      listSpecieUseCase: new ListSpecieUseCase(repository),
-      updateSpecieUseCase: new UpdateSpecieUseCase(unit),
-      deleteSpecieUseCase: new DeleteSpecieUseCase(unit),
-    });
-    const app = express();
-    app.use(makeRequestLogger(logger));
-    app.use(express.json({ limit: "1kb" }));
-    const tokens = new JwtTokenService(config);
-    app.use("/species", createSpecieRouter(controller));
-    app.use(errorHandler);
-    server = await new Promise<Server>((resolve) => {
-      const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
-    });
-    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/species`;
-    token = tokens.issue({ userId: "owner" }).accessToken;
+    await api.start();
+    baseUrl = api.url;
   });
 
   beforeEach(() => jest.clearAllMocks());
-  afterAll(async () => {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  });
+  afterAll(api.close);
 
   const post = (body: string) =>
     fetch(baseUrl, {
@@ -284,13 +253,9 @@ describe("Species HTTP error flow", () => {
     expect(previous.userId).toBe("owner");
     repository.findById.mockResolvedValueOnce(previous);
     repository.update.mockImplementationOnce(async (specie) => specie);
-    const updated = await fetch(`${baseUrl}/${generatedId}`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ ...extra, description: "Fibra" }),
+    const updated = await api.request("PUT", `/${generatedId}`, {
+      ...extra,
+      description: "Fibra",
     });
     expect(updated.status).toBe(200);
     expect(repository.findById).toHaveBeenCalledWith("owner", generatedId);
@@ -302,18 +267,16 @@ describe("Species HTTP error flow", () => {
   });
 
   test("rejects partial updates with no editable fields before accessing the repository", async () => {
-    const id = "550e8400-e29b-41d4-a716-446655440000";
-    for (const body of [{}, { id }, { userId: "other", extra: true }]) {
-      const response = await fetch(`${baseUrl}/${id}`, {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(body),
-      });
-      expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ code: "VALIDATION_ERROR" });
+    for (const body of [
+      {},
+      { id: generatedId },
+      { userId: "other", extra: true },
+    ]) {
+      await expectError(
+        api.request("PUT", `/${generatedId}`, body),
+        400,
+        "VALIDATION_ERROR",
+      );
     }
     expect(repository.findById).not.toHaveBeenCalled();
     expect(repository.findByName).not.toHaveBeenCalled();
@@ -347,14 +310,11 @@ describe("Species HTTP error flow", () => {
 
   test("returns 404 for a missing species", async () => {
     repository.findById.mockResolvedValueOnce(null);
-    const response = await fetch(
-      `${baseUrl}/550e8400-e29b-41d4-a716-446655440000`,
-      {
-        headers: { Authorization: `Bearer ${token}` },
-      },
+    await expectError(
+      api.request("GET", `/${generatedId}`),
+      404,
+      "SPECIE_NOT_FOUND",
     );
-    expect(response.status).toBe(404);
-    expect(await response.json()).toMatchObject({ code: "SPECIE_NOT_FOUND" });
   });
 
   test("propagates asynchronous domain and unexpected repository failures", async () => {
@@ -383,7 +343,9 @@ describe("Species HTTP error flow", () => {
     const invalid = await post('{"name":');
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toMatchObject({ code: "INVALID_JSON" });
-    const oversized = await post(JSON.stringify({ name: "a".repeat(2000) }));
+    const oversized = await post(
+      JSON.stringify({ name: "a".repeat(100 * 1024) }),
+    );
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
     expect(repository.create).not.toHaveBeenCalled();

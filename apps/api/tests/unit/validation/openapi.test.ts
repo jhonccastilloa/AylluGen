@@ -49,6 +49,68 @@ describe("Published API contract", () => {
     });
   });
 
+  test("publishes calendar dates and deletion conflicts for animals", () => {
+    expect(paths["/api/animals"]?.post?.responses[201]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: {
+            properties: {
+              birthDate: { format: "date" },
+              exitDate: { format: "date" },
+            },
+          },
+        },
+      },
+    });
+    expect(paths["/api/animals/{id}"]?.delete?.responses).toHaveProperty("409");
+  });
+
+  test("documents authenticated health operations, filters and public history pages", () => {
+    for (const [path, methods] of Object.entries(paths)) {
+      if (!path.startsWith("/api/sanity")) continue;
+      for (const operation of [
+        methods?.get,
+        methods?.post,
+        methods?.put,
+        methods?.delete,
+      ]) {
+        if (!operation) continue;
+        expect(operation.security).toEqual(bearer);
+        for (const code of ["400", "401", "404", "409"])
+          expect(operation.responses).toHaveProperty(code);
+        expect(JSON.stringify(operation.responses)).not.toMatch(
+          /"(nextDueDate|clientCreatedAt|clientUpdatedAt|userId)"/,
+        );
+      }
+    }
+    const history = paths["/api/sanity"]?.get;
+    expect(history?.parameters).toContainEqual(
+      expect.objectContaining({
+        name: "status",
+        schema: expect.objectContaining({ default: "ALL" }),
+      }),
+    );
+    expect(history?.parameters).toContainEqual(
+      expect.objectContaining({
+        name: "performedFrom",
+        schema: expect.objectContaining({ type: "string", format: "date" }),
+      }),
+    );
+    expect(history?.responses[200]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: {
+            additionalProperties: false,
+            properties: {
+              total: { type: "integer" },
+              records: { items: { additionalProperties: false } },
+            },
+          },
+        },
+      },
+    });
+  });
+
   test("documents authenticated Pull with a strict request and all six collections", () => {
     const pull = paths["/api/sync/pull"]?.post;
     expect(pull?.security).toEqual(bearer);

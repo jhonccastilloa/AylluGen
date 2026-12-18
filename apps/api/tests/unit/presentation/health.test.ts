@@ -1,27 +1,14 @@
-import express from "express";
-import type { Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createHttpApi, expectError } from "./httpApi";
 import { randomUUID } from "node:crypto";
-import {
-  OpenAPIRegistry,
-  OpenApiGeneratorV3,
-} from "@asteasolutions/zod-to-openapi";
 import { HealthMemoryRepository } from "../../../../../tests/helpers/HealthMemoryRepository";
 import { AnimalMemoryRepository } from "../../../../../tests/helpers/AnimalMemoryRepository";
 import { HealthMemoryUnitOfWork } from "../../../../../tests/helpers/HealthMemoryUnitOfWork";
 import { animalFixture } from "../../../../../tests/helpers/animalFixture";
-import { buildContainer } from "../../../src/composition/container";
 import { buildInfrastructure } from "../../../src/composition/infrastructure";
-import { createRoutes } from "../../../src/presentation/routes";
-import { makeErrorHandler } from "../../../src/presentation/middlewares/http-error.middleware";
-import type { ILogger } from "../../../src/shared/logging/Logger";
-import { JwtTokenService } from "../../../src/modules/auth/infrastructure/security/JwtTokenService";
-import { config } from "../../../src/shared/constants/config";
 import {
   healthResponseSchema,
   healthPageResponseSchema,
 } from "../../../src/modules/health/presentation/http/healthSchema";
-import { registerHealthRoutes } from "../../../src/infrastructure/openapi/features/health.openapi";
 
 describe("Health HTTP composition and contract", () => {
   const animalRepository = new AnimalMemoryRepository();
@@ -30,30 +17,21 @@ describe("Health HTTP composition and contract", () => {
   const otherUserId = randomUUID();
   const animalId = randomUUID();
   const foreignAnimalId = randomUUID();
-  const tokens = new JwtTokenService(config);
-  const token = tokens.issue({ userId }).accessToken;
-  const otherToken = tokens.issue({ userId: otherUserId }).accessToken;
-  let server: Server;
-  let base: string;
-
-  beforeAll(async () => {
-    const infrastructure = buildInfrastructure();
-    infrastructure.repositories.health = repository;
-    infrastructure.repositories.animals = animalRepository;
-    infrastructure.healthUnitOfWork = new HealthMemoryUnitOfWork(
-      animalRepository,
-      repository,
-    );
-    const { controllers } = buildContainer(infrastructure);
-    const app = express();
-    app.use(express.json());
-    app.use("/api", createRoutes(controllers));
-    app.use(makeErrorHandler({ error: jest.fn() } as unknown as ILogger));
-    server = await new Promise<Server>((resolve) => {
-      const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
-    });
-    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/sanity`;
-  });
+  const infrastructure = buildInfrastructure();
+  infrastructure.repositories.health = repository;
+  infrastructure.repositories.animals = animalRepository;
+  infrastructure.healthUnitOfWork = new HealthMemoryUnitOfWork(
+    animalRepository,
+    repository,
+  );
+  const token = infrastructure.tokens.issue({ userId }).accessToken;
+  const otherToken = infrastructure.tokens.issue({
+    userId: otherUserId,
+  }).accessToken;
+  const api = createHttpApi(infrastructure, "/sanity", token);
+  const { request } = api;
+  beforeAll(api.start);
+  afterAll(api.close);
   beforeEach(() => {
     repository.records.clear();
     animalRepository.animals.clear();
@@ -83,26 +61,6 @@ describe("Health HTTP composition and contract", () => {
     );
   });
   afterEach(() => jest.restoreAllMocks());
-  afterAll(async () => {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  });
-
-  const request = (
-    method: string,
-    path = "",
-    body?: unknown,
-    bearer: string | null = token,
-  ) =>
-    fetch(`${base}${path}`, {
-      method,
-      headers: {
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
   const create = async (changes: Record<string, unknown> = {}) => {
     const response = await request("POST", "", {
       animalId,
@@ -115,14 +73,6 @@ describe("Health HTTP composition and contract", () => {
     expect(response.status).toBe(201);
     const raw = await response.json();
     return healthResponseSchema.parse(raw);
-  };
-  const expectError = async (
-    response: Response,
-    status: number,
-    code?: string,
-  ) => {
-    expect(response.status).toBe(status);
-    if (code) expect(await response.json()).toMatchObject({ code });
   };
   const page = async (query = "") => {
     const response = await request("GET", query);
@@ -165,18 +115,14 @@ describe("Health HTTP composition and contract", () => {
     expect((await page()).records[0]).toEqual(first);
   });
 
-  test("creates completed history, retains duplicates and projects current animal data", async () => {
-    const first = await create({
+  test("returns current animal data for completed history and maps inactive scheduling to 409", async () => {
+    const completed = {
       status: "COMPLETED",
       scheduledDate: null,
       performedDate: "2024-03-01",
-    });
-    const second = await create({
-      status: "COMPLETED",
-      scheduledDate: null,
-      performedDate: "2024-03-01",
-    });
-    expect(second.id).not.toBe(first.id);
+    };
+    const first = await create(completed);
+    expect((await create(completed)).id).not.toBe(first.id);
     animalRepository.animals.set(
       animalId,
       animalFixture(animalRepository.animals.get(animalId)!, {
@@ -185,15 +131,10 @@ describe("Health HTTP composition and contract", () => {
         exitDate: "2024-03-01",
       }),
     );
-    const detail = healthResponseSchema.parse(
-      await (await request("GET", `/${first.id}`)).json(),
-    );
+    const response = await request("GET", `/${first.id}`);
+    expect(response.status).toBe(200);
+    const detail = healthResponseSchema.parse(await response.json());
     expect(detail.animal).toMatchObject({ code: "NEW", status: "SOLD" });
-    await create({
-      status: "COMPLETED",
-      scheduledDate: null,
-      performedDate: "2024-03-01",
-    });
     await expectError(
       await request("POST", "", {
         animalId,
@@ -207,7 +148,7 @@ describe("Health HTTP composition and contract", () => {
     );
   });
 
-  test("completes in place and rejects repeated or competing final-state actions", async () => {
+  test("completes in place and maps repeated completion to 409", async () => {
     const first = await create({ scheduledDate: "2099-01-01", notes: "Plan" });
     const response = await request("POST", `/${first.id}/complete`, {
       performedDate: "2024-03-01",
@@ -225,11 +166,6 @@ describe("Health HTTP composition and contract", () => {
       await request("POST", `/${first.id}/complete`, {
         performedDate: "2024-03-01",
       }),
-      409,
-      "HEALTH_INVALID_STATE",
-    );
-    await expectError(
-      await request("POST", `/${first.id}/cancel`, {}),
       409,
       "HEALTH_INVALID_STATE",
     );
@@ -266,7 +202,7 @@ describe("Health HTTP composition and contract", () => {
 
   test("accepts an empty JSON body as cancellation without a reason", async () => {
     const first = await create();
-    const response = await fetch(`${base}/${first.id}/cancel`, {
+    const response = await fetch(`${api.url}/${first.id}/cancel`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -296,20 +232,15 @@ describe("Health HTTP composition and contract", () => {
       status: "SCHEDULED",
       scheduledDate: "2024-03-01",
     });
-    for (const body of [
-      { cancellationReason: null },
-      { scheduledDate: null },
-      { performedDate: "2024-03-01" },
-    ]) {
-      await expectError(
-        await request("PUT", `/${first.id}`, body),
-        400,
-        "HEALTH_INVALID",
-      );
-    }
-    await request("POST", `/${first.id}/complete`, {
+    await expectError(
+      request("PUT", `/${first.id}`, { scheduledDate: null }),
+      400,
+      "HEALTH_INVALID",
+    );
+    const completion = await request("POST", `/${first.id}/complete`, {
       performedDate: "2024-03-01",
     });
+    expect(completion.status).toBe(200);
     const completed = await request("PUT", `/${first.id}`, {
       scheduledDate: null,
       performedDate: "2024-03-02",
@@ -381,7 +312,11 @@ describe("Health HTTP composition and contract", () => {
       ["DELETE", `/${first.id}`],
     ];
     for (const [method, path, body] of operations)
-      await expectError(await request(method, path, body, null), 401);
+      await expectError(
+        request(method, path, body, null),
+        401,
+        "AUTHENTICATION_ERROR",
+      );
     for (const [method, path, body] of operations.filter(([, path]) =>
       path.includes(first.id),
     )) {
@@ -461,37 +396,18 @@ describe("Health HTTP composition and contract", () => {
     expect((await page("?status=CANCELLED")).records[0].id).toBe(cancelled.id);
   });
 
-  test("resolves /upcoming before UUID routes and includes overdue through day 30", async () => {
-    const today = new Date().toISOString().slice(0, 10);
-    const end = new Date(`${today}T00:00:00Z`);
-    end.setUTCDate(end.getUTCDate() + 30);
-    const next = new Date(end);
-    next.setUTCDate(next.getUTCDate() + 1);
-    const overdue = await create({ scheduledDate: "2020-01-01" });
-    const now = await create({ scheduledDate: today });
-    const edge = await create({
-      scheduledDate: end.toISOString().slice(0, 10),
-    });
-    const later = await create({
-      scheduledDate: next.toISOString().slice(0, 10),
-    });
-    await create({ status: "COMPLETED", performedDate: "2024-03-01" });
-    expect(
-      (await page("/upcoming")).records.map((record) => record.id),
-    ).toEqual([overdue.id, now.id, edge.id]);
-    expect(
-      (
-        await page(`/upcoming?scheduledFrom=${today}&scheduledTo=${today}`)
-      ).records.map((record) => record.id),
-    ).toEqual([now.id]);
-    expect(
-      (
-        await page(`/upcoming?scheduledFrom=${next.toISOString().slice(0, 10)}`)
-      ).records.map((record) => record.id),
-    ).toEqual([later.id]);
-    expect((await page("/upcoming?limit=1&offset=1")).records[0].id).toBe(
-      now.id,
+  test("routes /upcoming separately from detail and forwards date bounds and pagination", async () => {
+    await create({ scheduledDate: "2024-02-28" });
+    const leapDay = await create({ scheduledDate: "2024-02-29" });
+    const later = await create({ scheduledDate: "2099-01-01" });
+    const bounded = await page(
+      "/upcoming?scheduledFrom=2024-02-29&scheduledTo=2024-02-29",
     );
+    expect(bounded).toEqual({ records: [leapDay], total: 1 });
+    const open = await page(
+      "/upcoming?scheduledFrom=2024-02-29&limit=1&offset=1",
+    );
+    expect(open).toEqual({ records: [later], total: 2 });
   });
 
   test.each([
@@ -710,7 +626,7 @@ describe("Health HTTP composition and contract", () => {
 
   test("deletes physically with 204 and returns 404 when repeated", async () => {
     const first = await create();
-    await request("POST", `/${first.id}/cancel`, {});
+    expect((await request("POST", `/${first.id}/cancel`, {})).status).toBe(200);
     animalRepository.animals.set(
       animalId,
       animalFixture(animalRepository.animals.get(animalId)!, {
@@ -737,74 +653,5 @@ describe("Health HTTP composition and contract", () => {
       error: "Error interno del servidor.",
       code: "INTERNAL_SERVER_ERROR",
     });
-  });
-
-  test("OpenAPI describes all eight operations and the same strict request/response contracts", () => {
-    const registry = new OpenAPIRegistry();
-    const bearer = registry.registerComponent("securitySchemes", "bearerAuth", {
-      type: "http",
-      scheme: "bearer",
-    });
-    registerHealthRoutes(registry, bearer);
-    const document = new OpenApiGeneratorV3(
-      registry.definitions,
-    ).generateDocument({
-      openapi: "3.0.0",
-      info: { title: "Health", version: "1" },
-    });
-    const paths = document.paths;
-    expect(Object.keys(paths).sort()).toEqual(
-      [
-        "/api/sanity",
-        "/api/sanity/upcoming",
-        "/api/sanity/{healthRecordId}",
-        "/api/sanity/{healthRecordId}/cancel",
-        "/api/sanity/{healthRecordId}/complete",
-      ].sort(),
-    );
-    const operations = [
-      paths["/api/sanity"]?.post,
-      paths["/api/sanity"]?.get,
-      paths["/api/sanity/upcoming"]?.get,
-      paths["/api/sanity/{healthRecordId}"]?.get,
-      paths["/api/sanity/{healthRecordId}"]?.put,
-      paths["/api/sanity/{healthRecordId}"]?.delete,
-      paths["/api/sanity/{healthRecordId}/complete"]?.post,
-      paths["/api/sanity/{healthRecordId}/cancel"]?.post,
-    ];
-    for (const operation of operations) {
-      expect(operation).toBeDefined();
-      expect(operation?.security).toEqual([{ bearerAuth: [] }]);
-      for (const code of ["400", "401", "404", "409"])
-        expect(operation?.responses).toHaveProperty(code);
-    }
-    const parameters = paths["/api/sanity"]?.get?.parameters;
-    expect(parameters).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: "limit",
-          schema: expect.objectContaining({
-            type: "integer",
-            minimum: 1,
-            maximum: 100,
-            default: 50,
-          }),
-        }),
-        expect.objectContaining({
-          name: "status",
-          schema: expect.objectContaining({ default: "ALL" }),
-        }),
-        expect.objectContaining({
-          name: "performedFrom",
-          schema: expect.objectContaining({ type: "string", format: "date" }),
-        }),
-      ]),
-    );
-    const serialized = JSON.stringify(document);
-    expect(serialized).toContain('"additionalProperties":false');
-    expect(serialized).toContain('"total"');
-    expect(serialized).not.toContain('"nextDueDate"');
-    expect(serialized).not.toContain('"clientCreatedAt"');
-    expect(serialized).not.toContain('"userId"');
   });
 });

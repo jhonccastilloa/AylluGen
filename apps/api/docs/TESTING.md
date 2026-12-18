@@ -12,55 +12,61 @@ pnpm prisma:generate
 pnpm build
 pnpm exec tsc -p tsconfig.test.json
 pnpm lint
-pnpm exec jest tests/unit --runInBand
+pnpm test:unit
 ```
 
-`pnpm test:shared` compila Core y Shared y comprueba límites de dependencias, contratos, exportaciones y tipos. Los comandos directos `pnpm exec` necesitan los paquetes ya compilados. Las pruebas unitarias de presentación usan dobles: comprueban el contrato HTTP, no los bloqueos de la base de datos.
+`pnpm test:shared` compila y prueba los [paquetes compartidos](../../../packages/README.md#pruebas), incluidos el dominio y los casos de uso. Los comandos directos `pnpm exec` necesitan los paquetes ya compilados.
+
+Las pruebas de presentación de cuenta y módulos ganaderos usan el [servidor HTTP de pruebas](../tests/unit/presentation/httpApi.ts) con el contenedor y las rutas reales, y sustituyen la persistencia por dobles. Verificar aquí los permisos, la validación de entradas, las respuestas y la traducción de errores. Por ejemplo, Core prueba las transiciones de una intervención sanitaria y HTTP comprueba que repetir su finalización devuelve `409 HEALTH_INVALID_STATE`. Verificar la documentación en el [contrato OpenAPI publicado](../tests/unit/validation/openapi.test.ts).
 
 ## Integración con PostgreSQL
 
-Configurar estas variables en el proceso que ejecuta Jest. Pueden apuntar a la misma **base aislada** con ICU y permisos para crear y eliminar esquemas. Cada suite crea su propio esquema temporal, aplica el historial SQL y lo elimina al terminar. Una variable ausente omite sus suites; no se recurre a `DATABASE_URL`.
+Para la verificación completa, ejecutar `pnpm test:shared` en la raíz y `pnpm test` en `apps/api`. Los comandos de `apps/api` cubren únicamente el backend:
 
-| Variable                     | Cobertura principal                                                                       |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| `AUTH_TEST_DATABASE_URL`     | Registro, migración de sesiones, renovación concurrente, cambio de contraseña y rollback. |
-| `SPECIES_TEST_DATABASE_URL`  | Unicidad por cuenta, edición parcial y eliminación concurrente con altas de animales.     |
-| `ANIMAL_TEST_DATABASE_URL`   | Migración, genealogía, restricciones, identificadores, fechas e historial.                |
-| `HEALTH_TEST_DATABASE_URL`   | Reinicio sanitario, agenda, cronología bidireccional y completar frente a cancelar.       |
-| `BREEDING_TEST_DATABASE_URL` | Reinicio de ciclos, partos, transiciones, agenda, parentesco y crías concurrentes.        |
-| `SYNC_TEST_DATABASE_URL`     | Seguimiento, Pull, Push y flujo HTTP con las seis colecciones.                            |
+| Comando                 | Pruebas                    | Requiere `TEST_DATABASE_URL` |
+| ----------------------- | -------------------------- | ---------------------------- |
+| `pnpm test:unit`        | Unitarias                  | No                           |
+| `pnpm test:integration` | Integración con PostgreSQL | Sí                           |
+| `pnpm test`             | Unitarias e integración    | Sí                           |
 
-Desde `apps/api`, con las seis variables configuradas:
+Definir `TEST_DATABASE_URL` en la terminal o en el entorno de CI. Usar una **base exclusiva de pruebas** con ICU y permisos para crear y eliminar esquemas. Por ejemplo, en PowerShell, sustituyendo los datos de conexión:
 
-```sh
-pnpm exec jest --runInBand
+```powershell
+$env:TEST_DATABASE_URL = 'postgresql://usuario:clave@localhost:5432/ayllu_test'
+pnpm test
 ```
 
-Comprobar que no haya suites ni pruebas omitidas. Las ejecuciones focalizadas sirven para diagnosticar cambios y no sustituyen la verificación completa.
+Cada suite crea un esquema temporal, aplica las migraciones SQL y lo elimina al terminar. No incluir `options` en la URL: cada suite fija su propio `search_path`. Si falta la variable o la conexión es inválida, las pruebas de integración fallan, incluso al ejecutarlas directamente con Jest. No se usa `DATABASE_URL` como alternativa.
+
+En [Especies](../tests/integration/specie-persistence.test.ts), [Animales](../tests/integration/animal-persistence.test.ts) y [Salud](../tests/integration/health-persistence.test.ts), comprobar los resultados de las consultas y el estado guardado en PostgreSQL. Probar también las escrituras directas de otra cuenta: un rechazo HTTP previo podría ocultar un fallo de aislamiento en el repositorio. Reservar los dobles para garantías como el orden de los bloqueos y el uso del mismo cliente dentro de una transacción.
 
 ## Pruebas focalizadas
 
 ```sh
 pnpm exec jest --runInBand openapi pagination domain-enums
 pnpm exec jest --runInBand auth-account auth-config jwt-token-service auth-persistence
-pnpm exec jest --runInBand specie-errors specie-entity specie-deletion specie-persistence
+pnpm exec jest --runInBand specie-errors specie-persistence
 pnpm exec jest --runInBand animal health
 pnpm exec jest --runInBand breeding
 ```
 
+Las [pruebas de genealogía](../../../packages/core/tests/application/breeding-pedigree.test.ts) cuentan cinco generaciones desde cada animal evaluado. Un ancestro en la quinta generación de ambos progenitores queda en la sexta de la cría. [Reproducción en PostgreSQL](../tests/integration/breeding-persistence.test.ts) comprueba que evaluar un cruce no cambia el historial y que el riesgo alto permite registrar un empadre ocurrido.
+
 ## Sincronización
+
+La [resolución de cambios de Push](../../../packages/core/tests/application/sync-push.test.ts) se puede probar con `pnpm test:core sync-push` desde la raíz. Para los contratos y adaptadores, desde `apps/api`:
 
 ```sh
 pnpm exec jest --runInBand tests/unit/validation/sync-contract.test.ts tests/unit/presentation/sync-pull.test.ts tests/unit/validation/openapi.test.ts
-pnpm exec jest --runInBand tests/unit/application/sync-push.test.ts tests/unit/presentation/sync-push.test.ts
+pnpm exec jest --runInBand tests/unit/presentation/sync-push.test.ts
 pnpm exec jest --runInBand tests/integration/sync-tracking.test.ts tests/integration/sync-pull.test.ts tests/integration/sync-push.test.ts tests/integration/sync-livestock.test.ts tests/integration/sync-health.test.ts tests/integration/sync-breeding.test.ts tests/integration/sync-http.test.ts
 ```
 
-Las pruebas unitarias verifican los ejemplos, el contrato v1, la autenticación y los errores HTTP. Las suites de integración crean esquemas temporales y se omiten si falta la variable. [Seguimiento](../tests/integration/sync-tracking.test.ts) comprueba la migración con datos previos, las bajas, las inserciones ignoradas y el rollback. [Pull](../tests/integration/sync-pull.test.ts) verifica las seis colecciones, el aislamiento entre cuentas y una escritura confirmada entre la lectura del reloj y la de los registros. [Push](../tests/integration/sync-push.test.ts) ejercita el bloqueo, los conflictos, los reintentos y el rollback con filas de prueba ya ordenadas. [Species y Animal](../tests/integration/sync-livestock.test.ts) ejecuta el caso de uso con fichas desordenadas, intercambios de claves, conflictos y ciclos genealógicos, y comprueba el resultado mediante Pull.
+Las pruebas unitarias verifican los ejemplos, el contrato v1, la autenticación y los errores HTTP. [Seguimiento](../tests/integration/sync-tracking.test.ts) comprueba la migración con datos previos, las bajas, las inserciones ignoradas y el rollback. [Pull](../tests/integration/sync-pull.test.ts) verifica las seis colecciones, el aislamiento entre cuentas y una escritura confirmada entre la lectura del reloj y la de los registros. [Push](../tests/integration/sync-push.test.ts) ejercita el bloqueo, los conflictos, los reintentos y el rollback con filas de prueba ya ordenadas. [Species y Animal](../tests/integration/sync-livestock.test.ts) ejecuta el caso de uso con fichas desordenadas, intercambios de claves, conflictos y ciclos genealógicos, y comprueba el resultado mediante Pull.
 
-[Salud](../tests/integration/sync-health.test.ts) verifica transiciones, actividad previa y final, correcciones conjuntas, referencias de otras cuentas, borrados y reintentos mediante Push y Pull del core.
+[Salud](../tests/integration/sync-health.test.ts) verifica transiciones, actividad previa y final, correcciones conjuntas, referencias de otras cuentas, borrados y reintentos. Si una visita cambió tras el último Pull, el conflicto también impide guardar la venta enviada junto con ella. La prueba reenvía ambos cambios conciliados después de otro Pull.
 
-[Reproducción](../tests/integration/sync-breeding.test.ts) verifica las seis colecciones juntas, partos múltiples, correcciones de progenitores, apertura y baja en el mismo envío, unicidad de ciclos y vínculos, borrados y reintentos.
+[Reproducción](../tests/integration/sync-breeding.test.ts) verifica las seis colecciones juntas, partos múltiples, correcciones de progenitores, apertura y baja en el mismo envío, unicidad de ciclos y vínculos, borrados y reintentos. También comprueba el aislamiento de empadres y vínculos entre cuentas y que cambiar la cría vinculada requiere eliminar el vínculo anterior y crear otro con un UUID nuevo.
 
 [Sync por HTTP](../tests/integration/sync-http.test.ts) prueba Pull → Push → Pull en la aplicación Express con PostgreSQL, incluidos cambios REST concurrentes, reintentos, aislamiento entre cuentas y envíos mayores de 100 KiB. [La suite de transporte](../tests/unit/presentation/sync-push.test.ts) comprueba la autenticación previa al análisis, el límite exacto de bytes y los errores sin confirmación.
 
