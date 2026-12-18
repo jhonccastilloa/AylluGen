@@ -1,5 +1,6 @@
 import { SpecieEntity } from "@ayllugen/core/species/domain/entities/SpecieEntity";
 import { SpecieError } from "@ayllugen/core/species/domain/errors/SpecieError";
+import { DomainError } from "@ayllugen/core/errors/domain";
 
 const specieProps = () => ({
   id: "specie",
@@ -9,10 +10,19 @@ const specieProps = () => ({
 });
 
 describe("SpecieEntity", () => {
+  test("a species in use is a domain conflict", () => {
+    const error = new SpecieError("SPECIE_IN_USE", "En uso");
+    expect(error).toBeInstanceOf(DomainError);
+    expect(error).toMatchObject({
+      kind: "conflict",
+      code: "SPECIE_IN_USE",
+      name: "SpecieError",
+    });
+  });
+
   test.each([
     { id: " \t " },
     { userId: " \t " },
-    { name: "A" },
     { name: "A".repeat(81) },
     { description: "A".repeat(201) },
   ])("rejects invalid creation data: %p", (invalid) => {

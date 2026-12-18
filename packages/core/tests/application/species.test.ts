@@ -1,24 +1,25 @@
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const {
+import type { ISpecieUnitOfWork } from "@ayllugen/core/species/application/ports/SpecieUnitOfWork";
+import type { SpecieEntity } from "@ayllugen/core/species/domain/entities/SpecieEntity";
+import type { ISpecieRepository } from "@ayllugen/core/species/domain/ports/SpecieRepository";
+import {
   CreateSpecieUseCase,
   UpdateSpecieUseCase,
   DeleteSpecieUseCase,
   ListSpecieUseCase,
   GetSpecieUseCase,
-} = require("@ayllugen/core/species/application/use-cases/index");
+} from "@ayllugen/core/species/application/use-cases/index";
 
 function catalog() {
-  const rows = new Map();
-  const used = new Set();
+  const rows = new Map<string, SpecieEntity>();
+  const used = new Set<string>();
   let id = 0;
-  const list = (userId) =>
+  const list = (userId: string) =>
     [...rows.values()].filter((row) => row.userId === userId);
-  const save = async (row) => {
+  const save = async (row: SpecieEntity) => {
     rows.set(row.id, row);
     return row;
   };
-  const repository = {
+  const repository: ISpecieRepository = {
     list: async (owner) => list(owner),
     findById: async (owner, id) =>
       list(owner).find((row) => row.id === id) ?? null,
@@ -34,7 +35,7 @@ function catalog() {
       if (rows.get(id)?.userId === owner) rows.delete(id);
     },
   };
-  const unit = {
+  const unit: ISpecieUnitOfWork = {
     withOwnerTransaction: (_, operation) => operation({ species: repository }),
   };
   return {
@@ -57,13 +58,13 @@ test("normalizes names, distinguishes absent descriptions from clearing, and pre
     name: " Alpaca ",
     description: " Andina ",
   });
-  assert.equal(original.name, "Alpaca");
+  expect(original.name).toBe("Alpaca");
   const id = original.id;
   const updated = await edit.execute({ userId, id, name: "ALPACA" });
-  assert.equal(updated.description, "Andina");
+  expect(updated.description).toBe("Andina");
   await edit.execute({ userId, id, description: null });
-  assert.equal((await get.execute(userId, id)).description, null);
-  assert.equal(original.description, "Andina");
+  expect((await get.execute(userId, id)).description).toBeNull();
+  expect(original.description).toBe("Andina");
 });
 
 test("checks name conflicts on creation and update within the account", async () => {
@@ -72,26 +73,29 @@ test("checks name conflicts on creation and update within the account", async ()
   const duplicate = { code: "SPECIE_DUPLICATE" };
   await create.execute({ userId, name: "Alpaca" });
   await create.execute({ userId: "b", name: "Alpaca" });
-  await assert.rejects(create.execute({ userId, name: " alpaca " }), duplicate);
+  await expect(
+    create.execute({ userId, name: " alpaca " }),
+  ).rejects.toMatchObject(duplicate);
   const { id } = await create.execute({ userId, name: "Llama" });
-  await assert.rejects(edit.execute({ userId, id, name: "ALPACA" }), duplicate);
-  assert.deepEqual(
-    (await list.execute(userId)).map((row) => row.name),
-    ["Alpaca", "Llama"],
-  );
+  await expect(
+    edit.execute({ userId, id, name: "ALPACA" }),
+  ).rejects.toMatchObject(duplicate);
+  expect((await list.execute(userId)).map((row) => row.name)).toEqual([
+    "Alpaca",
+    "Llama",
+  ]);
 });
 
 test("foreign species are invisible to reads, writes and deletion", async () => {
   const { create, edit, get, remove } = catalog();
   const row = await create.execute({ userId: "a", name: "Alpaca" });
   const missing = { code: "SPECIE_NOT_FOUND" };
-  await assert.rejects(get.execute("b", row.id), missing);
-  await assert.rejects(
+  await expect(get.execute("b", row.id)).rejects.toMatchObject(missing);
+  await expect(
     edit.execute({ userId: "b", id: row.id, name: "Ovino" }),
-    missing,
-  );
-  await assert.rejects(remove.execute("b", row.id), missing);
-  assert.equal(await get.execute("a", row.id), row);
+  ).rejects.toMatchObject(missing);
+  await expect(remove.execute("b", row.id)).rejects.toMatchObject(missing);
+  expect(await get.execute("a", row.id)).toBe(row);
 });
 
 test("referenced species are protected; reusing a released name gives a new id", async () => {
@@ -99,9 +103,13 @@ test("referenced species are protected; reusing a released name gives a new id",
   const input = { userId: "a", name: "Alpaca" };
   const { id } = await create.execute(input);
   used.add(id);
-  await assert.rejects(remove.execute("a", id), { code: "SPECIE_IN_USE" });
+  await expect(remove.execute("a", id)).rejects.toMatchObject({
+    code: "SPECIE_IN_USE",
+  });
   used.delete(id);
   await remove.execute("a", id);
-  await assert.rejects(get.execute("a", id), { code: "SPECIE_NOT_FOUND" });
-  assert.notEqual((await create.execute(input)).id, id);
+  await expect(get.execute("a", id)).rejects.toMatchObject({
+    code: "SPECIE_NOT_FOUND",
+  });
+  expect((await create.execute(input)).id).not.toBe(id);
 });

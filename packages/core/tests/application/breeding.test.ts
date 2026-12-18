@@ -20,7 +20,7 @@ import {
   UpdateBreedingUseCase,
   UpdateMatingUseCase,
 } from "@ayllugen/core/breeding/application/use-cases/index";
-import { breedingMemory } from "../../helpers/breedingMemory";
+import { breedingMemory } from "../../../../tests/helpers/breedingMemory";
 
 const userId = "owner";
 const ids = { generate: randomUUID };

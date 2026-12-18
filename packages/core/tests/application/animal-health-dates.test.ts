@@ -2,8 +2,8 @@ import {
   CreateAnimalUseCase,
   UpdateAnimalUseCase,
 } from "@ayllugen/core/animal/application/use-cases/index";
-import { AnimalMemoryRepository } from "../../helpers/AnimalMemoryRepository";
-import { AnimalMemoryUnitOfWork } from "../../helpers/AnimalMemoryUnitOfWork";
+import { AnimalMemoryRepository } from "../../../../tests/helpers/AnimalMemoryRepository";
+import { AnimalMemoryUnitOfWork } from "../../../../tests/helpers/AnimalMemoryUnitOfWork";
 
 describe("Animal corrections respect health history", () => {
   let repository: AnimalMemoryRepository;

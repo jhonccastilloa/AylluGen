@@ -12,10 +12,10 @@ import type { ICreateHealthInput } from "@ayllugen/core/health/application/use-c
 import type { IUpdateHealthInput } from "@ayllugen/core/health/application/use-cases/UpdateHealthUseCase";
 import type { IListHealthInput } from "@ayllugen/core/health/application/use-cases/ListHealthUseCase";
 import type { IAnimalSummary } from "@ayllugen/core/animal/domain/ports/AnimalReader";
-import { HealthMemoryRepository } from "../../helpers/HealthMemoryRepository";
-import { AnimalMemoryRepository } from "../../helpers/AnimalMemoryRepository";
-import { HealthMemoryUnitOfWork } from "../../helpers/HealthMemoryUnitOfWork";
-import { animalFixture } from "../../helpers/animalFixture";
+import { HealthMemoryRepository } from "../../../../tests/helpers/HealthMemoryRepository";
+import { AnimalMemoryRepository } from "../../../../tests/helpers/AnimalMemoryRepository";
+import { HealthMemoryUnitOfWork } from "../../../../tests/helpers/HealthMemoryUnitOfWork";
+import { animalFixture } from "../../../../tests/helpers/animalFixture";
 
 describe("Health core workflows", () => {
   let repository: HealthMemoryRepository;

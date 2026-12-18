@@ -6,10 +6,10 @@ import {
   OpenAPIRegistry,
   OpenApiGeneratorV3,
 } from "@asteasolutions/zod-to-openapi";
-import { HealthMemoryRepository } from "../../helpers/HealthMemoryRepository";
-import { AnimalMemoryRepository } from "../../helpers/AnimalMemoryRepository";
-import { HealthMemoryUnitOfWork } from "../../helpers/HealthMemoryUnitOfWork";
-import { animalFixture } from "../../helpers/animalFixture";
+import { HealthMemoryRepository } from "../../../../../tests/helpers/HealthMemoryRepository";
+import { AnimalMemoryRepository } from "../../../../../tests/helpers/AnimalMemoryRepository";
+import { HealthMemoryUnitOfWork } from "../../../../../tests/helpers/HealthMemoryUnitOfWork";
+import { animalFixture } from "../../../../../tests/helpers/animalFixture";
 import { buildContainer } from "../../../src/composition/container";
 import { buildInfrastructure } from "../../../src/composition/infrastructure";
 import { createRoutes } from "../../../src/presentation/routes";

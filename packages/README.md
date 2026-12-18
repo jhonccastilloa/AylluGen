@@ -29,4 +29,12 @@ import { UuidIdGenerator } from "@ayllugen/shared/ids/uuid";
 
 Usar las subrutas de `exports`, sin importar la raíz del paquete ni `dist`. Mantener `typesVersions` alineado para la resolución de tipos. Los índices de `application/use-cases` agrupan las operaciones de cada módulo para composición. Dentro del core, importar los archivos concretos mediante rutas relativas y usar `import type` para los contratos.
 
-`pnpm test:shared` comprueba los límites del core, la resolución de tipos en las aplicaciones y el comportamiento de los contratos. Ver [arquitectura del backend](../apps/api/docs/ARCHITECTURE.md) para composición y persistencia.
+## Pruebas
+
+Desde la raíz, `pnpm test:shared` compila los paquetes y ejecuta todas estas pruebas sin PostgreSQL:
+
+- [Core](core/tests): Jest y TypeScript para las entidades, reglas de negocio y casos de uso. `pnpm test:core` ejecuta solo estas pruebas; `pnpm test:core breeding-pedigree` filtra por archivo. Para revisar los tipos, ejecutar `pnpm exec tsc -p packages/core/tsconfig.test.json` tras compilar.
+- [Shared](shared/tests): `node:test` para los contratos compartidos, como los campos de especies durante la sincronización.
+- [Paquetes](../tests/packages.test.cjs): `node:test` para la independencia del dominio y la resolución de entradas públicas y tipos desde las aplicaciones.
+
+Los [repositorios en memoria](../tests/helpers) se comparten con las [pruebas HTTP](../apps/api/docs/TESTING.md). Por ejemplo, Core verifica que al corregir la fecha de nacimiento no se pueda situar el nacimiento después de una vacunación ya registrada. La API verifica cómo se comunica ese error por HTTP.

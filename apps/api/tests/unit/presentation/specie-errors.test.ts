@@ -52,16 +52,6 @@ describe("Species error translation", () => {
     },
   );
 
-  test("Species specializes the shared domain contract", () => {
-    const error = new SpecieError("SPECIE_IN_USE", "En uso");
-    expect(error).toBeInstanceOf(DomainError);
-    expect(error).toMatchObject({
-      kind: "conflict",
-      code: "SPECIE_IN_USE",
-      name: "SpecieError",
-    });
-  });
-
   test.each<[SpecieErrorCode, number]>([
     ["SPECIE_INVALID", 400],
     ["SPECIE_NOT_FOUND", 404],

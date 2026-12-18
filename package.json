@@ -3,12 +3,16 @@
   "private": true,
   "scripts": {
     "build:shared": "tsc --build tsconfig.packages.json",
-    "test:shared": "pnpm build:shared && node --test tests/packages.test.cjs packages/core/tests/*.test.cjs packages/shared/tests/*.test.cjs",
+    "test:core": "pnpm build:shared && jest --config packages/core/jest.config.cjs --runInBand",
+    "test:shared": "pnpm test:core && node --test tests/packages.test.cjs packages/shared/tests/*.test.cjs",
     "watch:shared": "tsc --build tsconfig.packages.json --watch"
   },
   "devDependencies": {
-
-    
+    "@ayllugen/core": "workspace:*",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.19.8",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
     "typescript": "^5.8.3"
   }
 }

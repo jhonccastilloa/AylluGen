@@ -5,7 +5,6 @@ import type {
   ISyncUnitOfWork,
   SyncChange,
 } from "@ayllugen/core/sync/application/ports/SyncUnitOfWork";
-import { mapHttpError } from "../../../src/presentation/errors/mapHttpError";
 
 describe("Push change resolution", () => {
   const userId = randomUUID();
@@ -64,7 +63,7 @@ describe("Push change resolution", () => {
       { table: "animals", id, row: null, previous: { id, ...row } },
     ]);
   });
-  test("the HTTP error identifies the conflicting row without exposing its contents", async () => {
+  test("a conflict identifies the changed record before applying the batch", async () => {
     jest.mocked(tx.readTargets).mockResolvedValueOnce([
       {
         table: "species",
@@ -74,16 +73,11 @@ describe("Push change resolution", () => {
         record: { id, ...row },
       },
     ]);
-    await expect(
-      withSyncPush(unit, input, jest.fn()).catch(mapHttpError),
-    ).resolves.toEqual({
-      statusCode: 409,
-      body: {
-        code: "SYNC_CONFLICT",
-        table: "species",
-        id,
-        error: expect.any(String),
-      },
+    const apply = jest.fn();
+    await expect(withSyncPush(unit, input, apply)).rejects.toMatchObject({
+      code: "SYNC_CONFLICT",
+      target: { table: "species", id },
     });
+    expect(apply).not.toHaveBeenCalled();
   });
 });

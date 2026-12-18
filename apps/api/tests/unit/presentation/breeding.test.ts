@@ -11,7 +11,7 @@ import { buildInfrastructure } from "../../../src/composition/infrastructure";
 import { createRoutes } from "../../../src/presentation/routes";
 import { makeErrorHandler } from "../../../src/presentation/middlewares/http-error.middleware";
 import type { ILogger } from "../../../src/shared/logging/Logger";
-import { breedingMemory } from "../../helpers/breedingMemory";
+import { breedingMemory } from "../../../../../tests/helpers/breedingMemory";
 import {
   breedingResponseSchema,
   breedingPageResponseSchema,

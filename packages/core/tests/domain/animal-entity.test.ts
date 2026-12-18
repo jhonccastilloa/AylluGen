@@ -65,14 +65,14 @@ describe("Animal entity invariants", () => {
     ).toBeNull();
     expect(() =>
       AnimalEntity.create({ ...props(), exitDate: "2021-01-01" }),
-    ).toThrow();
+    ).toThrow(expect.objectContaining({ code: "ANIMAL_INVALID_DATES" }));
     expect(() =>
       AnimalEntity.create({
         ...props(),
         status: "DECEASED",
         exitDate: "2019-01-01",
       }),
-    ).toThrow();
+    ).toThrow(expect.objectContaining({ code: "ANIMAL_INVALID_DATES" }));
   });
 
   test.each([

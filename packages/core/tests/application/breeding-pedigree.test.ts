@@ -73,6 +73,46 @@ describe("Pedigree-based estimates", () => {
     expect(loadPedigree).toHaveBeenCalledWith(userId, ["M", "F"], 5);
   });
 
+  test("a fifth-generation ancestor in the proposed pair is beyond the child's five-generation pedigree", async () => {
+    const parents = [...tree("M", "MALE", 5), ...tree("F", "FEMALE", 5)].map(
+      (animal) =>
+        animal.id === "Fpppp" ? { ...animal, fatherId: "Mppppp" } : animal,
+    );
+    await expect(assess(...parents)).resolves.toMatchObject({
+      coi: 1 / 2048,
+      riskLevel: "LOW",
+      relationship: "SHARED_ANCESTOR",
+      commonAncestorIds: ["Mppppp"],
+      generationsAnalyzed: 5,
+    });
+    const individual = new GetAnimalInbreedingUseCase({
+      loadPedigree: async () => [...parents, node("C", "FEMALE", "M", "F")],
+    });
+    await expect(individual.execute(userId, "C")).resolves.toMatchObject({
+      coi: 0,
+      relationship: "NONE_DETECTED",
+      commonAncestorIds: [],
+      generationsAnalyzed: 5,
+      incomplete: false,
+    });
+  });
+
+  test("a maternal grandfather is a direct ancestor despite the same COI as half siblings", async () => {
+    await expect(
+      assess(
+        node("M", "MALE"),
+        node("D", "FEMALE", "M"),
+        node("F", "FEMALE", null, "D"),
+      ),
+    ).resolves.toMatchObject({
+      coi: 0.125,
+      riskLevel: "HIGH",
+      relationship: "DIRECT_ANCESTOR",
+      commonAncestorIds: ["M"],
+      incomplete: true,
+    });
+  });
+
   test("reports proven parentage despite missing grandparents and never double-counts the parent's ancestors", async () => {
     await expect(
       assess(node("F", "FEMALE", "M"), ...tree("M", "MALE", 2)),
