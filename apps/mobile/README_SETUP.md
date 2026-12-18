@@ -1,68 +1,58 @@
 # Preparación del entorno móvil
 
-Revisado: 2026-09-05. Los comandos se ejecutan desde la raíz de AylluGen-App salvo indicación.
+## Instalación
 
-## Dependencias y configuración
-
-- Node.js >=20 según [package.json](package.json); instalar con pnpm desde la raíz del monorepo. Species usa entradas directas del paquete `@ayllugen/core`, como `@ayllugen/core/species/create`, sin barrels ni copias locales de sus reglas.
-- Android: JDK 17, Android SDK y herramientas definidos en [build.gradle](android/build.gradle) (compile SDK/build tools 36).
-- iOS: macOS, Xcode y CocoaPods mediante el [Gemfile](Gemfile). No se puede compilar iOS desde Windows.
-- [env.ts](src/core/config/env.ts) configura API/timeout. No existe un selector de staging operativo: `__DEV__` cambia el nombre del entorno, pero ambas ramas usan la misma URL.
-- [babel.config.js](babel.config.js) y [tsconfig.json](tsconfig.json) resuelven `@/*` a `src/*`. No introducir React Query como segunda fuente de las entidades sincronizadas.
-
-## Android
+Usar Node.js 22 y pnpm. Desde la raíz del monorepo, instalar las dependencias y compilar los [paquetes compartidos](../../packages/README.md):
 
 ```sh
-cd ../..
 pnpm install --frozen-lockfile
 pnpm build:shared
 cd apps/mobile
-npm start
+pnpm start
 ```
 
-En otra terminal:
+Dejar Metro activo. Ejecutar los siguientes comandos en otra terminal desde `apps/mobile`. Antes de probar escrituras, configurar una API de pruebas aislada en [env.ts](src/core/config/env.ts): debug y release usan la misma URL.
+
+## Android
+
+Instalar JDK 17, Android SDK 36, Build Tools 36.0.0 y el NDK indicado en [build.gradle](android/build.gradle). Iniciar un emulador o conectar un dispositivo con depuración USB.
+
+Para instalar y ejecutar la variante de desarrollo **debug**:
 
 ```sh
-npx react-native run-android --mode=developmentDebug --appId=com.ayllugen.dev
+pnpm exec react-native run-android --mode=developmentDebug --appId=com.ayllugen.dev
 ```
 
-Compilar sin instalar, en PowerShell:
+Para generar el APK sin instalarlo, desde PowerShell:
 
 ```powershell
-cd android
-.\gradlew.bat :app:assembleDevelopmentDebug --console=plain
+.\android\gradlew.bat -p android :app:assembleDevelopmentDebug --console=plain
 ```
 
-APK: `android/app/build/outputs/apk/development/debug/app-development-debug.apk`.
+El APK se genera en `android/app/build/outputs/apk/development/debug/app-development-debug.apk`.
 
-Hay flavors `development` y `production`. `npm run android` solicita `developmentRelease`; requiere firma release. La última compilación release falló por ausencia de `android/app/my-ayllugen-key.keystore`. Recuperar la clave autorizada; no sustituirla por una nueva para actualizar instalaciones existentes.
+**Release:** `pnpm run android` ejecuta `developmentRelease` y requiere la [firma configurada en Gradle](android/app/build.gradle). Para actualizar instalaciones existentes, usar la clave autorizada y mantenerla fuera de Git.
 
 ## iOS
+
+En macOS, instalar Xcode, Ruby y Bundler. Usar el [Gemfile](Gemfile) del móvil para instalar CocoaPods y las dependencias del [Podfile](ios/Podfile):
 
 ```sh
 bundle install
 cd ios
 bundle exec pod install
 cd ..
-npm run ios
+pnpm run ios
 ```
 
-[Podfile](ios/Podfile) referencia simdjson, dependencia transitiva ya instalada. Watermelon solicita JSI en iOS; Android usa el bridge SQLite asíncrono autolinkeado. Compilación y ejecución iOS todavía no verificadas.
-
-## Calidad
+## Verificación
 
 ```sh
-npm test -- --runInBand
-npx tsc --noEmit
-npm run lint
+pnpm test --runInBand
+pnpm exec tsc --noEmit
+pnpm lint
 ```
 
-Resultados y limitaciones vigentes en [LOCAL_FIRST_MOBILE.md](docs/LOCAL_FIRST_MOBILE.md). Los tests de sync usan el motor real con Loki en memoria y HTTP simulado; no prueban SQLite nativo end-to-end.
+Las pruebas de Sync usan Loki en memoria y HTTP simulado. Para el [refactor móvil](README.md), verificar los [escenarios con SQLite](../../docs/sync/SYNC.md#pruebas-pendientes-del-refactor-móvil) en un dispositivo. Probar también el modo avión, el reinicio con cambios pendientes y el cambio de cuenta durante una renovación de sesión.
 
-## Primera ejecución y actualización
-
-El login/registro inicial necesita red. Después se abre una base aislada por cuenta y se activa sync, sin importación histórica. No copiar checkpoints de otra cuenta ni usar timestamps antiguos como checkpoint v2.
-
-Esta entrega requiere borrar una sola vez el almacenamiento local de la app de desarrollo o reinstalarla sin restaurar sus datos, incluidas instalaciones anteriores con schema 6. Esa limpieza descarta sesiones, preferencias y pendientes locales. No hay migración desde instalaciones anteriores ni borrado automático al arrancar. Desplegar primero backend con todas las migraciones SQL aplicadas y luego móvil; probar modo avión, reinicio y conflictos con cuentas de prueba.
-
-[Fastlane](deploy/fastlane/fastlane_setup.md) contiene automatizaciones heredadas con efectos externos; no es el camino validado para esta comprobación.
+Reservar [Fastlane](deploy/fastlane/fastlane_setup.md) para distribución autorizada: sus tareas pueden publicar compilaciones y hacer commit y push.

@@ -5,7 +5,7 @@ import {
   syncIntegration,
 } from "./sync-database";
 import { mapHttpError } from "../../src/presentation/errors/mapHttpError";
-import example from "../../docs/examples/sync-pull.json";
+import example from "../../../../docs/sync/examples/sync-pull.json";
 
 const create = (...created: unknown[]) => ({
   created,

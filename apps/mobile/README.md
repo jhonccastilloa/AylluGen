@@ -1,47 +1,15 @@
-# AylluGen — aplicación móvil
+# Ayllu — aplicación móvil
 
-Estado del código revisado: 2026-09-05. React Native 0.83.1, React 19.2, TypeScript, WatermelonDB 0.28/SQLite, Zustand, MMKV, Axios, Zod y React Navigation. Las versiones exactas instalables están en [package-lock.json](package-lock.json).
+**Refactor pendiente.** La aplicación actual usa un protocolo de sincronización anterior y todavía no es compatible con la API del MVP.
 
-## Flujo de datos
-
-La UI lee y modifica especies, animales, cruces, salud y producción en WatermelonDB. `SyncOrchestrator` ejecuta `synchronize()` contra `POST /api/sync/v2/pull` y `POST /api/sync/v2/push`. No hay CRUD remoto alternativo según conectividad ni cola de ejecución paralela.
-
-Autenticación, perfil/contraseña y cálculo de consanguinidad siguen siendo REST. El cálculo requiere genealogía sincronizada; guardar el cruce es local.
+El cliente usa React Native y TypeScript, WatermelonDB con SQLite para los datos locales, Zustand para el estado de la interfaz y MMKV para la sesión y las preferencias. Ver [dependencias](package.json).
 
 ## Desarrollo
 
-Desde esta carpeta:
+- [Preparar el entorno Android o iOS](README_SETUP.md). Antes de probar escrituras, revisar [la URL de la API](src/core/config/env.ts): debug y release apuntan al mismo servidor.
+- [Consultar la arquitectura de Ayllu](../../docs/ARCHITECTURE.md) y el [alcance del trabajo sin conexión](../../docs/MVP.md#alcance-del-trabajo-sin-conexión).
+- [Integrar el contrato de Sync v1](../../docs/sync/SYNC.md) y [verificar la reconciliación en SQLite](../../docs/sync/SYNC.md#pruebas-pendientes-del-refactor-móvil).
 
-```sh
-npm ci
-npm start
-```
+Si falla la sincronización, conservar la base local de cada cuenta y sus cambios pendientes. No borrar el almacenamiento ni reinstalar la aplicación para resolver el fallo.
 
-En otra terminal, para Android debug:
-
-```sh
-npx react-native run-android --mode=developmentDebug --appId=com.ayllugen.dev
-```
-
-El script `npm run android` utiliza **developmentRelease**, no debug: necesita la clave de firma. Preparación Android/iOS en [README_SETUP.md](README_SETUP.md).
-
-## Documentación
-
-- [Arquitectura](ARCHITECTURE.md): responsabilidades y flujo actual.
-- [Estructura](PROJECT_STRUCTURE.md): ubicación del código.
-- [Resumen offline](OFFLINE_ARCHITECTURE.md).
-- [Integración Local-First](docs/LOCAL_FIRST_MOBILE.md): contrato, migración, conflictos, límites y verificación.
-- [Migraciones SQLite](src/infrastructure/database/migrations/README.md).
-- [Estado de Fastlane](deploy/fastlane/fastlane_setup.md).
-- [Backend](../AylluGen-bk/README.md) y [contrato de integración](../AylluGen-bk/.claude/docs/ai/watermelon-sync/api-handoff.md).
-- [Reglas de contribución](AGENTS.md).
-
-## Verificación y pendientes
-
-Última comprobación tras retirar código muerto: **59 tests / 11 suites pasan**, TypeScript pasa. Lint general: 14 errores preexistentes en i18n, login y ajustes; no está completamente limpio.
-
-Android debug compiló antes de la limpieza de código muerto. Release falló por falta del keystore; iOS y pruebas E2E con dispositivos siguen pendientes. No se desplegó producción.
-
-Debug y release apuntan actualmente al mismo servidor remoto en [env.ts](src/core/config/env.ts). Configurar staging antes de pruebas que escriban datos. Desplegar backend v2 y migraciones antes de distribuir esta app.
-
-No desinstalar ni limpiar datos para corregir un error de sync: se deben preservar pendientes y bases por cuenta.
+[Backend](../api/README.md) · [Fastlane](deploy/fastlane/fastlane_setup.md) · [Instrucciones para agentes](AGENTS.md)

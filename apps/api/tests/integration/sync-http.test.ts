@@ -9,8 +9,8 @@ import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persiste
 import { SpeciePrismaRepository } from "../../src/modules/specie/infrastructure/persistence/SpeciePrismaRepository";
 import { syncPullResponseSchema } from "../../src/modules/sync/presentation/http/syncSchema";
 import { createSyncDatabase, syncIntegration } from "./sync-database";
-import example from "../../docs/examples/sync-pull.json";
-import incremental from "../../docs/examples/sync-push.json";
+import example from "../../../../docs/sync/examples/sync-pull.json";
+import incremental from "../../../../docs/sync/examples/sync-push.json";
 import App from "../../src/server";
 
 syncIntegration("Sync over HTTP and PostgreSQL", () => {

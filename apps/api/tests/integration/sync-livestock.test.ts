@@ -5,7 +5,7 @@ import {
   createSyncDatabase,
   syncIntegration,
 } from "./sync-database";
-import example from "../../docs/examples/sync-pull.json";
+import example from "../../../../docs/sync/examples/sync-pull.json";
 
 syncIntegration("Species and Animal Push business rules", () => {
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;

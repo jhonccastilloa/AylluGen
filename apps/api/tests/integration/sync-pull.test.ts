@@ -10,7 +10,7 @@ import type { PrismaClient } from "../../src/infrastructure/database/prisma/gene
 import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persistence/SyncPrismaReader";
 import { SyncController } from "../../src/modules/sync/presentation/http/SyncController";
 import { syncPullResponseSchema } from "../../src/modules/sync/presentation/http/syncSchema";
-import example from "../../docs/examples/sync-pull.json";
+import example from "../../../../docs/sync/examples/sync-pull.json";
 
 syncIntegration("Sync Pull snapshots in PostgreSQL", () => {
   let close: () => Promise<void>;

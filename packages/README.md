@@ -29,4 +29,4 @@ import { UuidIdGenerator } from "@ayllugen/shared/ids/uuid";
 
 Usar las subrutas de `exports`, sin importar la raíz del paquete ni `dist`. Mantener `typesVersions` alineado para la resolución de tipos. Los índices de `application/use-cases` agrupan las operaciones de cada módulo para composición. Dentro del core, importar los archivos concretos mediante rutas relativas y usar `import type` para los contratos.
 
-`pnpm test:shared` comprueba los límites del core, la resolución de tipos en las aplicaciones y el comportamiento de los contratos. Ver [arquitectura del backend](../apps/api/MODULAR_ARCHITECTURE.md) para composición y persistencia.
+`pnpm test:shared` comprueba los límites del core, la resolución de tipos en las aplicaciones y el comportamiento de los contratos. Ver [arquitectura del backend](../apps/api/docs/ARCHITECTURE.md) para composición y persistencia.

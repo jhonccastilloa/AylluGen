@@ -1,5 +1,5 @@
-import pull from "../../../docs/examples/sync-pull.json";
-import push from "../../../docs/examples/sync-push.json";
+import pull from "../../../../../docs/sync/examples/sync-pull.json";
+import push from "../../../../../docs/sync/examples/sync-push.json";
 import {
   syncPullRequestSchema,
   syncPullResponseSchema,

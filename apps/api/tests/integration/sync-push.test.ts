@@ -6,7 +6,7 @@ import { SyncPrismaReader } from "../../src/modules/sync/infrastructure/persiste
 import { SyncDtoMapper } from "../../src/modules/sync/presentation/http/SyncDtoMapper";
 import { syncPushRequestSchema } from "../../src/modules/sync/presentation/http/syncSchema";
 import { createSyncDatabase, syncIntegration } from "./sync-database";
-import example from "../../docs/examples/sync-pull.json";
+import example from "../../../../docs/sync/examples/sync-pull.json";
 
 syncIntegration("Sync Push transaction in PostgreSQL", () => {
   let database: Awaited<ReturnType<typeof createSyncDatabase>>;
