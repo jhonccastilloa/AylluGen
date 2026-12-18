@@ -32,7 +32,7 @@ integration("PostgreSQL change tracking for WatermelonDB", () => {
   const changes = async (db: PoolClient, since: number) =>
     (
       await db.query(
-        `SELECT "tableName", "recordId", "createdVersion"::text, version::text, deleted, data
+        `SELECT "tableName", "recordId", version::text, deleted, data
      FROM sync_records WHERE "userId"=$1 AND version > $2 ORDER BY "tableName"`,
         [owner, since],
       )
@@ -88,9 +88,27 @@ integration("PostgreSQL change tracking for WatermelonDB", () => {
         .sort();
       for (const dir of dirs) {
         if (dir === "20261215020000_sync_tracking") await seed(client);
-        await client.query(
-          await readFile(path.join(root, dir, "migration.sql"), "utf8"),
+        const sql = await readFile(
+          path.join(root, dir, "migration.sql"),
+          "utf8",
         );
+        if (dir === "20261217000000_simplify_sync_tracking") {
+          // A legacy receipt must survive a blocked upgrade. Remove only our fixture before retrying.
+          await client.query(
+            `INSERT INTO sync_receipts ("userId", hash) VALUES ($1, 'legacy')`,
+            [owner],
+          );
+          await expect(client.query(sql)).rejects.toThrow(
+            "sync_receipts is not empty",
+          );
+          await client.query("ROLLBACK");
+          const receipt = await client.query(
+            `DELETE FROM sync_receipts WHERE "userId"=$1 AND hash='legacy'`,
+            [owner],
+          );
+          expect(receipt.rowCount).toBe(1);
+        }
+        await client.query(sql);
       }
     } catch (error) {
       await client.query("ROLLBACK");
@@ -129,13 +147,13 @@ integration("PostgreSQL change tracking for WatermelonDB", () => {
       {
         tableName: "breeding_offspring",
         recordId: link,
-        createdVersion: String(checkpoint),
+        version: String(checkpoint),
         data: { animalId: kid, breedingId: cycle },
       },
       {
         tableName: "matings",
         recordId: mating,
-        createdVersion: String(checkpoint),
+        version: String(checkpoint),
         data: { breedingId: cycle, clientCreatedAt: "2023-12-02T00:00:00" },
       },
     ]);
@@ -149,14 +167,13 @@ integration("PostgreSQL change tracking for WatermelonDB", () => {
     ).toEqual([{ deleted: true, data: null }]);
   });
 
-  test("multiple edits keep the original creation version and only the latest state", async () => {
+  test("multiple edits publish only the latest state and version", async () => {
     const since = await version(db);
     await db.query(`UPDATE matings SET notes='Original' WHERE id=$1`, [mating]);
     await db.query(`UPDATE matings SET notes='Final' WHERE id=$1`, [mating]);
     expect(await changes(db, since)).toMatchObject([
       {
         recordId: mating,
-        createdVersion: String(since),
         version: String(since + 2),
         data: { notes: "Final" },
       },

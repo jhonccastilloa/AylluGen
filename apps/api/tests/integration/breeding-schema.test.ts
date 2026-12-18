@@ -47,7 +47,8 @@ integration("Breeding PostgreSQL lifecycle migration", () => {
   const otherSnapshots = async (db: Pool | PoolClient) =>
     (
       await db.query(
-        `SELECT * FROM sync_records WHERE "userId"=$1 AND "recordId"<>$2 ORDER BY "recordId"`,
+        `SELECT "tableName", "recordId", "userId", version, deleted, data, "changedAt"
+         FROM sync_records WHERE "userId"=$1 AND "recordId"<>$2 ORDER BY "recordId"`,
         [legacy.user, oldCycle],
       )
     ).rows;

@@ -19,7 +19,6 @@ model User {
   productionRecords ProductionRecord[]
   syncClock         SyncClock?
   syncRecords       SyncRecord[]
-  syncReceipts      SyncReceipt[]
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
@@ -214,31 +213,20 @@ model SyncClock {
 }
 
 model SyncRecord {
-  tableName      String
-  recordId       String
-  userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdVersion BigInt
-  version        BigInt
-  deleted        Boolean  @default(false)
-  data           Json?
-  changedAt      DateTime @default(now())
+  tableName String
+  recordId  String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version   BigInt
+  deleted   Boolean  @default(false)
+  data      Json?
+  changedAt DateTime @default(now())
 
   @@id([tableName, recordId])
   @@index([userId, version])
   @@index([userId, tableName])
   @@index([recordId])
   @@map("sync_records")
-}
-
-model SyncReceipt {
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  hash      String
-  createdAt DateTime @default(now())
-
-  @@id([userId, hash])
-  @@map("sync_receipts")
 }
 
 enum Sex {

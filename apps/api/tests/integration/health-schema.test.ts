@@ -81,13 +81,14 @@ integration("Health PostgreSQL schema and lifecycle migration", () => {
           ).rows[0].version;
           previousHealthSnapshots = (
             await client.query(
-              `SELECT "recordId", "createdVersion"::text FROM sync_records
+              `SELECT "recordId", "userId" FROM sync_records
                WHERE "tableName" = 'health_records' ORDER BY "recordId"`,
             )
           ).rows;
           previousOtherSnapshots = (
             await client.query(
-              `SELECT * FROM sync_records WHERE "tableName" <> 'health_records' ORDER BY "recordId"`,
+              `SELECT "tableName", "recordId", "userId", version, deleted, data, "changedAt"
+               FROM sync_records WHERE "tableName" <> 'health_records' ORDER BY "recordId"`,
             )
           ).rows;
         }
@@ -165,7 +166,7 @@ integration("Health PostgreSQL schema and lifecycle migration", () => {
     expect(
       (
         await pool.query(
-          `SELECT "recordId", "createdVersion"::text FROM sync_records
+          `SELECT "recordId", "userId" FROM sync_records
            WHERE "tableName" = 'health_records' ORDER BY "recordId"`,
         )
       ).rows,
