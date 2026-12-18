@@ -1,23 +1,21 @@
 import { AnimalValidator } from "../../../animal/application/services/AnimalValidator";
 import { AnimalEntity } from "../../../animal/domain/entities/AnimalEntity";
 import { AnimalError } from "../../../animal/domain/errors/AnimalError";
-import { validateAnimalParent } from "../../../animal/domain/services/AnimalRules";
-import { DomainError } from "../../../shared/errors/DomainError";
+import {
+  requiresReferenceCheck,
+  validateAnimalParent,
+} from "../../../animal/domain/services/AnimalRules";
+import type { DomainError } from "../../../shared/errors/DomainError";
 import { SpecieEntity } from "../../../species/domain/entities/SpecieEntity";
 import { SpecieError } from "../../../species/domain/errors/SpecieError";
-import { SyncRecordError } from "../../domain/errors/SyncError";
+import { failSyncRecord as fail } from "../../domain/errors/SyncError";
 import type { ISyncHistory, ISyncLivestock } from "../ports/SyncLivestock";
-import type { ISyncKey, SyncWrite } from "../ports/SyncUnitOfWork";
+import type { SyncWrite } from "../ports/SyncUnitOfWork";
 import { isUnchanged } from "./withSyncPush";
 
 type AnimalWrite = Extract<SyncWrite, { table: "animals" }>;
 type SpeciesWrite = Extract<SyncWrite, { table: "species" }>;
 export type LivestockWrite = SpeciesWrite | AnimalWrite;
-
-function fail(target: ISyncKey, error: unknown): never {
-  if (error instanceof DomainError) throw new SyncRecordError(target, error);
-  throw error;
-}
 
 // Only identifiers held by another changed row may be taken over. Reserve the
 // final keys separately so a swap works, but two equal final values do not.
@@ -202,11 +200,7 @@ function planAnimals(
     if (Boolean(old) !== Boolean(write.previous))
       throw new Error("Inconsistent animal tracking");
     const next = proposed.get(id);
-    if (
-      old &&
-      (!next || old.sex !== next.sex || old.speciesId !== next.speciesId)
-    )
-      restricted.add(id);
+    if (old && (!next || requiresReferenceCheck(old, next))) restricted.add(id);
     if (!next) {
       after.delete(id);
       deletes.set(id, write);
@@ -240,13 +234,12 @@ async function validateReferences(
     if (history.retainedBreedingAnimals.has(id)) inUse.add(id);
   for (const a of after.values()) {
     const old = before.get(a.id);
-    for (const parent of [a.fatherId, a.motherId])
-      if (
-        parent &&
-        restricted.has(parent) &&
-        (parent === old?.fatherId || parent === old?.motherId)
-      )
+    // A change of role releases the old link. validateFamily checks the new one.
+    for (const role of ["fatherId", "motherId"] as const) {
+      const parent = a[role];
+      if (parent && parent === old?.[role] && restricted.has(parent))
         inUse.add(parent);
+    }
   }
   for (const id of inUse)
     fail(

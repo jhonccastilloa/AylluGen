@@ -6,6 +6,7 @@ import type {
   IBreedingProps,
 } from "../entities/BreedingEntity";
 import { BreedingError } from "../errors/BreedingError";
+import type { ILinkedBirth } from "../ports/BreedingHistoryReader";
 import { validateEventDate } from "./BreedingFields";
 
 export function validateCycleState(c: IBreedingProps): void {
@@ -90,7 +91,7 @@ export function validateCycleDates(c: IBreedingProps, today: string): void {
       "BREEDING_INVALID_DATES",
       "El resultado no puede preceder a la confirmación.",
     );
-  for (const { matingDate } of c.matings) {
+  for (const { id, matingDate } of c.matings) {
     validateEventDate(matingDate, today);
     if (
       (confirmationDate && matingDate > confirmationDate) ||
@@ -100,6 +101,7 @@ export function validateCycleDates(c: IBreedingProps, today: string): void {
       throw new BreedingError(
         "BREEDING_INVALID_DATES",
         "La fecha de empadre contradice la confirmación o el resultado.",
+        id,
       );
   }
 }
@@ -170,15 +172,20 @@ export function validateParents(
       "Los reproductores deben tener sexo compatible y pertenecer a la misma especie.",
     );
   const end = c.outcomeDate ?? c.confirmationDate;
+  const outsideFemaleDates = c.matings.find(
+    (m) =>
+      (female.birthDate && m.matingDate < female.birthDate) ||
+      (female.exitDate && m.matingDate > female.exitDate),
+  );
   if (
-    (female.birthDate && c.startDate < female.birthDate) ||
-    (female.exitDate &&
-      ((end && end > female.exitDate) ||
-        c.matings.some((m) => m.matingDate > female.exitDate!)))
+    outsideFemaleDates ||
+    (!c.matings.length && female.birthDate && c.startDate < female.birthDate) ||
+    (female.exitDate && end && end > female.exitDate)
   )
     throw new BreedingError(
       "BREEDING_INVALID_DATES",
       "El ciclo contradice las fechas de la hembra.",
+      outsideFemaleDates?.id,
     );
   if (
     c.status === "DELIVERED" &&
@@ -199,20 +206,45 @@ export function validateParents(
       "BREEDING_INVALID_DATES",
       "La confirmación de gestación no puede preceder al nacimiento del macho.",
     );
-  if (
+  const outsideMaleDates =
     male &&
-    c.matings.some(
+    c.matings.find(
       (m) =>
         (male.birthDate && m.matingDate < male.birthDate) ||
         (m.method === "NATURAL" &&
           male.exitDate &&
           m.matingDate > male.exitDate),
-    )
-  )
+    );
+  if (outsideMaleDates)
     throw new BreedingError(
       "BREEDING_INVALID_DATES",
       "El empadre contradice las fechas del macho.",
+      outsideMaleDates.id,
     );
+}
+
+export function requireNoLinkedOffspring(count: number): void {
+  if (count > 0)
+    throw new BreedingError(
+      "BREEDING_LINKED_OFFSPRING",
+      "Desvincula las crías antes de eliminar el ciclo.",
+    );
+}
+
+export interface IBirthData extends ILinkedBirth {
+  speciesId: string;
+}
+
+// Linking may fill missing data, but a synchronized final record must already match.
+export function compareOffspringBirth(kid: AnimalEntity, birth: IBirthData) {
+  if (kid.speciesId !== birth.speciesId) return "conflict";
+  let incomplete = false;
+  for (const field of ["birthDate", "motherId", "fatherId"] as const) {
+    if (kid[field] === birth[field]) continue;
+    if (kid[field] !== null) return "conflict";
+    incomplete = true;
+  }
+  return incomplete ? "incomplete" : "match";
 }
 
 export function requireDeliverySlot(c: BreedingEntity): void {

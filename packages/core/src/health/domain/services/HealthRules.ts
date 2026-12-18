@@ -23,6 +23,13 @@ export function validateHealthAnimalDates(
   }
 }
 
+export function isHealthScheduling(
+  record: HealthEntity,
+  previousDate: string | null = null,
+): boolean {
+  return record.status === "SCHEDULED" && record.scheduledDate !== previousDate;
+}
+
 export function requireActiveHealthAnimal(animal: IAnimalSummary): void {
   if (animal.status !== "ACTIVE") {
     throw new HealthError(

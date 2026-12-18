@@ -1,4 +1,4 @@
-import { BreedingError } from "../../domain/errors/BreedingError";
+import { requireNoLinkedOffspring } from "../../domain/services/BreedingRules";
 import type { IBreedingUnitOfWork } from "../ports/BreedingUnitOfWork";
 import { BreedingValidator } from "../services/BreedingValidator";
 
@@ -7,11 +7,7 @@ export class DeleteBreedingUseCase {
   async execute(userId: string, id: string): Promise<void> {
     return this.unit.withOwnerTransaction(userId, async ({ breeding }) => {
       const cycle = await BreedingValidator.requireCycle(breeding, userId, id);
-      if (cycle.offspring.length)
-        throw new BreedingError(
-          "BREEDING_LINKED_OFFSPRING",
-          "Desvincula las crías antes de eliminar el ciclo.",
-        );
+      requireNoLinkedOffspring(cycle.offspring.length);
       await breeding.delete(userId, id);
     });
   }

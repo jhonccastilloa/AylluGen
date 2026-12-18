@@ -6,6 +6,7 @@ import type {
   IAnimalSummary,
 } from "../../../animal/domain/ports/AnimalReader";
 import {
+  isHealthScheduling,
   requireActiveHealthAnimal,
   validateHealthAnimalDates,
 } from "../../domain/services/HealthRules";
@@ -43,7 +44,7 @@ export class HealthValidator {
       animalReader,
       record,
     );
-    if (record.status === "SCHEDULED") requireActiveHealthAnimal(animal);
+    if (isHealthScheduling(record)) requireActiveHealthAnimal(animal);
     return animal;
   }
 
@@ -56,10 +57,7 @@ export class HealthValidator {
       animalReader,
       next,
     );
-    if (
-      next.status === "SCHEDULED" &&
-      next.scheduledDate !== previous.scheduledDate
-    ) {
+    if (isHealthScheduling(next, previous.scheduledDate)) {
       requireActiveHealthAnimal(animal);
     }
     return animal;

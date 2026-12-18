@@ -2,6 +2,13 @@ import type { AnimalSex } from "../constants/AnimalConstants";
 import type { AnimalEntity } from "../entities/AnimalEntity";
 import { AnimalError } from "../errors/AnimalError";
 
+export function requiresReferenceCheck(
+  previous: AnimalEntity,
+  next: AnimalEntity,
+): boolean {
+  return previous.sex !== next.sex || previous.speciesId !== next.speciesId;
+}
+
 export function validateAnimalParent(
   child: AnimalEntity,
   parent: AnimalEntity,

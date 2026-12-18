@@ -288,6 +288,56 @@ syncIntegration("Breeding Push and final animal history", () => {
     expect(await since()).toBe(first.timestamp);
   });
 
+  test("chronology errors identify the submitted mating regardless of order, or the cycle for a cycle-only correction", async () => {
+    const { push, pull, base, pregnant, mating, dam, sire } = await fixture();
+    const cycle = { ...pregnant, male_id: sire.id };
+    const second = { ...mating, id: randomUUID(), mating_date: "2024-01-08" };
+    await push({
+      ...base,
+      animals: create(dam, {
+        ...sire,
+        status: "SOLD",
+        exit_date: "2024-01-10",
+      }),
+      breedings: create(cycle),
+      matings: create(mating, second),
+    });
+    const before = await pull();
+    const valid = { ...mating, notes: "Corrección" };
+    const invalid = { ...second, mating_date: "2024-03-15" };
+    for (const changes of [
+      { matings: edit(valid, invalid) },
+      { matings: edit(invalid, valid) },
+      { matings: edit(valid, { ...second, mating_date: "2021-01-01" }) },
+      { matings: edit(valid, { ...second, mating_date: "2024-01-11" }) },
+      {
+        matings: edit(valid, invalid),
+        breedings: edit({ ...cycle, confirmation_notes: "Confirmada" }),
+      },
+    ]) {
+      await expect(
+        push(changes, before.timestamp).catch(mapHttpError),
+      ).resolves.toMatchObject({
+        statusCode: 400,
+        body: {
+          code: "BREEDING_INVALID_DATES",
+          table: "matings",
+          id: second.id,
+        },
+      });
+    }
+    await expect(
+      push(
+        { breedings: edit({ ...cycle, confirmation_date: "2024-01-06" }) },
+        before.timestamp,
+      ),
+    ).rejects.toMatchObject({
+      code: "BREEDING_INVALID_DATES",
+      target: { table: "breedings", id: cycle.id },
+    });
+    expect(await pull()).toEqual(before);
+  });
+
   test("a correction to the mating and the sire's exit uses both final values", async () => {
     const { push, pull, since, base, dam, sire, mated, mating } =
       await fixture();

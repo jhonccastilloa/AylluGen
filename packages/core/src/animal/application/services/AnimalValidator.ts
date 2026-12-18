@@ -2,7 +2,10 @@ import type { AnimalSex } from "../../domain/constants/AnimalConstants";
 import type { AnimalEntity } from "../../domain/entities/AnimalEntity";
 import { AnimalError } from "../../domain/errors/AnimalError";
 import type { IAnimalTransaction } from "../ports/AnimalUnitOfWork";
-import { validateAnimalParent } from "../../domain/services/AnimalRules";
+import {
+  requiresReferenceCheck,
+  validateAnimalParent,
+} from "../../domain/services/AnimalRules";
 
 export class AnimalValidator {
   static async validateCreation(
@@ -19,8 +22,7 @@ export class AnimalValidator {
     nextAnimal: AnimalEntity,
   ): Promise<void> {
     if (
-      (nextAnimal.sex !== previousAnimal.sex ||
-        nextAnimal.speciesId !== previousAnimal.speciesId) &&
+      requiresReferenceCheck(previousAnimal, nextAnimal) &&
       (await stores.animals.hasReferences(nextAnimal.userId, nextAnimal.id))
     ) {
       throw new AnimalError(

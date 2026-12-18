@@ -24,6 +24,7 @@ export class BreedingError extends DomainError {
   constructor(
     public readonly code: BreedingErrorCode,
     message: string,
+    public readonly matingId?: string,
   ) {
     super(code, kindByCode[code], message);
   }

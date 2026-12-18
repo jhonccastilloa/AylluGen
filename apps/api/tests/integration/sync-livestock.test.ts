@@ -241,6 +241,39 @@ syncIntegration("Species and Animal Push business rules", () => {
     ]);
   });
 
+  test("a parent can change roles in either direction only after all old links are released", async () => {
+    const { push, pull } = await account();
+    const s = species();
+    const father = { ...animal(s.id, "P"), sex: "MALE" };
+    const mother = { ...father, sex: "FEMALE" };
+    const first = { ...animal(s.id, "C1"), father_id: father.id };
+    const second = { ...animal(s.id, "C2"), father_id: father.id };
+    const corrected = [first, second].map((kid) => ({
+      ...kid,
+      father_id: null,
+      mother_id: mother.id,
+    }));
+    await push({ species: create(s), animals: create(father, first, second) });
+    const original = await pull();
+    await expect(
+      push({ animals: edit(mother, corrected[0]) }, original.timestamp),
+    ).rejects.toMatchObject({
+      code: "ANIMAL_IN_USE",
+      target: { table: "animals", id: father.id },
+    });
+    expect(await pull()).toEqual(original);
+
+    await push({ animals: edit(...corrected, mother) }, original.timestamp);
+    const next = await pull();
+    expect(next.changes.animals.updated).toEqual(
+      expect.arrayContaining([mother, ...corrected]),
+    );
+    await push({ animals: edit(father, first, second) }, next.timestamp);
+    expect((await pull()).changes.animals.updated).toEqual(
+      expect.arrayContaining([father, first, second]),
+    );
+  });
+
   test("foreign species and parents appear missing; cross-species and wrong-sex parents are rejected", async () => {
     const owner = await account(),
       other = await account();

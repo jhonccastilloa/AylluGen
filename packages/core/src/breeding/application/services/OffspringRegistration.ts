@@ -4,18 +4,15 @@ import { AnimalEntity } from "../../../animal/domain/entities/AnimalEntity";
 import { rebuildCycle } from "./changeBreeding";
 import { BreedingOffspringEntity } from "../../domain/entities/BreedingOffspringEntity";
 import { BreedingError } from "../../domain/errors/BreedingError";
-import { requireDeliverySlot } from "../../domain/services/BreedingRules";
+import {
+  compareOffspringBirth,
+  requireDeliverySlot,
+} from "../../domain/services/BreedingRules";
+import type { IBirthData } from "../../domain/services/BreedingRules";
 import type { IIdGeneratorPort } from "../../../shared/ports/IdGeneratorPort";
 import type { IBreedingUnitOfWork } from "../ports/BreedingUnitOfWork";
 import type { IOffspringResult } from "../results/OffspringResult";
 import { BreedingValidator } from "./BreedingValidator";
-
-export interface IBirthData {
-  speciesId: string;
-  motherId: string;
-  fatherId: string | null;
-  birthDate: string;
-}
 
 export async function completeOffspring(
   stores: IAnimalTransaction,
@@ -23,23 +20,14 @@ export async function completeOffspring(
   birth: IBirthData,
   now: Date,
 ): Promise<AnimalEntity> {
-  if (
-    previous.speciesId !== birth.speciesId ||
-    (previous.birthDate !== null && previous.birthDate !== birth.birthDate) ||
-    (previous.motherId !== null && previous.motherId !== birth.motherId) ||
-    (previous.fatherId !== null && previous.fatherId !== birth.fatherId)
-  ) {
+  const comparison = compareOffspringBirth(previous, birth);
+  if (comparison === "conflict") {
     throw new BreedingError(
       "BREEDING_OFFSPRING_CONFLICT",
       "La especie, los progenitores o el nacimiento contradicen el parto.",
     );
   }
-  if (
-    previous.birthDate === birth.birthDate &&
-    previous.motherId === birth.motherId &&
-    previous.fatherId === birth.fatherId
-  )
-    return previous;
+  if (comparison === "match") return previous;
   const next = AnimalEntity.create({
     ...birth,
     id: previous.id,

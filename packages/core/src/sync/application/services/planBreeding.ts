@@ -5,14 +5,15 @@ import { BreedingOffspringEntity } from "../../../breeding/domain/entities/Breed
 import { MatingEntity } from "../../../breeding/domain/entities/MatingEntity";
 import { BreedingError } from "../../../breeding/domain/errors/BreedingError";
 import {
+  compareOffspringBirth,
   requireAcceptsMating,
   requireActiveFemale,
+  requireNoLinkedOffspring,
   validateCycleProgress,
   validateLinkedDeliveryCorrection,
   validateParents,
 } from "../../../breeding/domain/services/BreedingRules";
-import { DomainError } from "../../../shared/errors/DomainError";
-import { SyncRecordError } from "../../domain/errors/SyncError";
+import { failSyncRecord } from "../../domain/errors/SyncError";
 import type { ISyncLivestock } from "../ports/SyncLivestock";
 import type { ISyncKey, SyncWrite } from "../ports/SyncUnitOfWork";
 import { isUnchanged } from "./withSyncPush";
@@ -28,13 +29,20 @@ interface CycleChanges {
   links: LinkWrite[];
 }
 
-function at<T>(target: ISyncKey, action: () => T): T {
+function at<T>(target: ISyncKey | CycleChanges, action: () => T): T {
   try {
     return action();
   } catch (error) {
-    if (error instanceof DomainError && !(error instanceof SyncRecordError))
-      throw new SyncRecordError(target, error);
-    throw error;
+    if ("table" in target) failSyncRecord(target, error);
+    // A stored mating can contradict a cycle edit. Only point to a submitted row.
+    const mating =
+      error instanceof BreedingError && error.matingId
+        ? target.matings.find((m) => m.id === error.matingId)
+        : undefined;
+    failSyncRecord(
+      mating ?? target.cycle ?? target.matings[0] ?? target.links[0],
+      error,
+    );
   }
 }
 
@@ -149,25 +157,24 @@ function validateAnimals(
   const prior = before.get(female.id);
   if (!previous && !direct && prior && prior.status !== "ACTIVE")
     requireActiveFemale(female);
+  if (!cycle.offspring.length) return;
+  const birth = {
+    speciesId: female.speciesId,
+    birthDate: cycle.outcomeDate!,
+    motherId: cycle.femaleId,
+    fatherId: cycle.maleId,
+  };
   const links = new Map(group.links.map((link) => [link.id, link]));
   for (const link of cycle.offspring) {
     // Never infer or silently overwrite an animal that was not submitted.
-    at(
-      links.get(link.id) ?? group.cycle ?? group.matings[0] ?? group.links[0],
-      () => {
-        const kid = animal(link.animalId);
-        if (
-          kid.speciesId !== female.speciesId ||
-          kid.birthDate !== cycle.outcomeDate ||
-          kid.motherId !== cycle.femaleId ||
-          kid.fatherId !== cycle.maleId
-        )
-          throw new BreedingError(
-            "BREEDING_OFFSPRING_CONFLICT",
-            "La ficha de la cría debe coincidir con la especie, los progenitores y la fecha del parto.",
-          );
-      },
-    );
+    at(links.get(link.id) ?? group, () => {
+      const kid = animal(link.animalId);
+      if (compareOffspringBirth(kid, birth) !== "match")
+        throw new BreedingError(
+          "BREEDING_OFFSPRING_CONFLICT",
+          "La ficha de la cría debe coincidir con la especie, los progenitores y la fecha del parto.",
+        );
+    });
   }
 }
 
@@ -186,7 +193,6 @@ export async function planBreeding(
   const checks: {
     cycle: BreedingEntity;
     group: CycleChanges;
-    target: ISyncKey;
   }[] = [];
   const unlinks: LinkWrite[] = [];
   const deletes: CycleWrite[] = [];
@@ -209,8 +215,7 @@ export async function planBreeding(
   for (const [id, group] of groups) {
     const old = previous.get(id);
     const write = group.cycle;
-    const target = write ?? group.matings[0] ?? group.links[0];
-    at(target, () => {
+    at(group, () => {
       if (!old && !write?.row)
         throw new BreedingError(
           "BREEDING_NOT_FOUND",
@@ -227,11 +232,7 @@ export async function planBreeding(
       );
       for (const link of group.links) if (!link.row) unlinks.push(link);
       if (write && !write.row) {
-        if (offspring.length)
-          throw new BreedingError(
-            "BREEDING_LINKED_OFFSPRING",
-            "Desvincula las crías antes de eliminar el ciclo.",
-          );
+        requireNoLinkedOffspring(offspring.length);
         deletes.push(write);
         return;
       }
@@ -288,7 +289,7 @@ export async function planBreeding(
       animalIds.add(cycle.femaleId);
       if (cycle.maleId) animalIds.add(cycle.maleId);
       for (const link of cycle.offspring) animalIds.add(link.animalId);
-      checks.push({ cycle, group, target });
+      checks.push({ cycle, group });
     });
   }
   return {
@@ -306,8 +307,8 @@ export async function planBreeding(
       before: ReadonlyMap<string, AnimalEntity>,
       after: ReadonlyMap<string, AnimalEntity>,
     ) {
-      for (const { cycle, group, target } of checks)
-        at(target, () =>
+      for (const { cycle, group } of checks)
+        at(group, () =>
           validateAnimals(cycle, previous.get(cycle.id), group, before, after),
         );
     },

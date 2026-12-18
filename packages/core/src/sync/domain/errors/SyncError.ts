@@ -26,6 +26,16 @@ export class SyncRecordError extends DomainError {
   }
 }
 
+// A nested validation may already have identified a more specific submitted row.
+export function failSyncRecord(
+  target: SyncRecordError["target"],
+  error: unknown,
+): never {
+  if (error instanceof DomainError && !(error instanceof SyncRecordError))
+    throw new SyncRecordError(target, error);
+  throw error;
+}
+
 export class SyncError extends DomainError {
   constructor(
     public readonly code: SyncErrorCode,

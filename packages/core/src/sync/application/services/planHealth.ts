@@ -3,12 +3,12 @@ import { HEALTH_STATUSES } from "../../../health/domain/constants/HealthConstant
 import { HealthEntity } from "../../../health/domain/entities/HealthEntity";
 import { HealthError } from "../../../health/domain/errors/HealthError";
 import {
+  isHealthScheduling,
   requireActiveHealthAnimal,
   requireScheduledHealth,
   validateHealthAnimalDates,
 } from "../../../health/domain/services/HealthRules";
-import { DomainError } from "../../../shared/errors/DomainError";
-import { SyncRecordError } from "../../domain/errors/SyncError";
+import { failSyncRecord } from "../../domain/errors/SyncError";
 import type { SyncWrite } from "../ports/SyncUnitOfWork";
 import { isUnchanged } from "./withSyncPush";
 
@@ -45,9 +45,7 @@ export function planHealth(userId: string, changes: readonly HealthWrite[]) {
       animalIds.add(record.animalId);
       saves.push({ write, record });
     } catch (error) {
-      if (error instanceof DomainError)
-        throw new SyncRecordError(change, error);
-      throw error;
+      failSyncRecord(change, error);
     }
   }
   const deletedHealthIds = deletes.map((d) => d.id);
@@ -77,9 +75,10 @@ export function planHealth(userId: string, changes: readonly HealthWrite[]) {
           validateHealthAnimalDates(record, animal);
           // A new cancellation implies an earlier local scheduling. Completed
           // interventions can also be entered directly as historical facts.
-          const scheduling =
-            record.status === "SCHEDULED" &&
-            record.scheduledDate !== change.previous?.fields.scheduledDate;
+          const previousDate = change.previous?.fields.scheduledDate;
+          if (previousDate != null && typeof previousDate !== "string")
+            throw new Error("Invalid stored health schedule");
+          const scheduling = isHealthScheduling(record, previousDate);
           const cancelledLocally =
             !change.previous && record.status === "CANCELLED";
           if (
@@ -89,9 +88,7 @@ export function planHealth(userId: string, changes: readonly HealthWrite[]) {
           )
             requireActiveHealthAnimal(animal);
         } catch (error) {
-          if (error instanceof DomainError)
-            throw new SyncRecordError(change, error);
-          throw error;
+          failSyncRecord(change, error);
         }
       }
     },
