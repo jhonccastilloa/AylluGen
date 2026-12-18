@@ -28,7 +28,7 @@ pnpm --filter ayllu-gen-backend --filter @ayllugen/shared audit --prod
 pnpm --filter ayllugen-workspace --filter ayllu-gen-backend --filter @ayllugen/shared audit
 ```
 
-Tras actualizar, revisar las versiones resueltas en `pnpm-lock.yaml` y repetir la instalación con `--frozen-lockfile`. El [Dockerfile](../Dockerfile) también copia herramientas de desarrollo para ejecutar las migraciones, por lo que `--prod` no cubre todo lo que incluye la imagen.
+Tras actualizar, revisar las versiones resueltas en `pnpm-lock.yaml` y repetir la instalación con `--frozen-lockfile`. El [Dockerfile](../Dockerfile) instala las dependencias de producción por separado. Revisar también los avisos de desarrollo porque el destino `migrate` incluye la CLI de Prisma y las herramientas de compilación.
 
 Al actualizar `bcryptjs`, conservar el hash de prueba generado con la versión 2.4.3 en [las pruebas de cuenta](../tests/unit/presentation/auth-account.test.ts). Permite comprobar el inicio de sesión y el cambio de contraseña de una cuenta anterior, incluido el rechazo de entradas que coinciden solo en los primeros 72 bytes UTF-8.
 
@@ -89,17 +89,19 @@ Los ejemplos de [Pull](../../../docs/sync/examples/sync-pull.json) y [Push](../.
 
 ## Despliegue con Compose
 
-**Pendiente: construir la imagen y comprobar el arranque y la comunicación entre contenedores.** Compose v2.40.3 validó la configuración con variables de prueba. Las pruebas de integración se ejecutaron con PostgreSQL 16.16 nativo.
+**Pendiente: construir las imágenes y comprobar el arranque y la comunicación entre contenedores.** Compose v2.40.3 validó la configuración con variables de prueba. Las pruebas de integración se ejecutaron con PostgreSQL 16.16 nativo.
 
 Usar una copia aislada del proyecto, sin `apps/api/postgres` previo, y configurar [el entorno de Compose](../README.md#conexión-con-postgresql-de-compose). Con Docker Engine activo, desde `apps/api`:
 
 ```sh
 docker compose config --quiet
 docker compose up --build -d
-docker compose ps
+docker compose ps -a
+docker compose logs migrate
 docker compose logs backend
+docker compose exec backend id
 ```
 
-Comprobar que PostgreSQL esté saludable, que se apliquen las migraciones y que la API responda en `/api-docs`. Registrar una cuenta de prueba y consultar `GET /api/users/me` con su token para verificar la comunicación entre contenedores. Al terminar, ejecutar `docker compose down` en la copia aislada. El directorio montado conserva los datos.
+Comprobar que `postgres` esté saludable, que `migrate` termine con código 0 y que `backend` se ejecute como `node`. Verificar que `/api-docs/` responda. Registrar una cuenta de prueba y consultar `GET /api/users/me` con su token para verificar la comunicación entre contenedores. Al terminar, ejecutar `docker compose down` en la copia aislada. El directorio montado conserva los datos.
 
 [Ejecución](../README.md) · [Base de datos](DATABASE.md)

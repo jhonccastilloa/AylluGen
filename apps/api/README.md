@@ -12,7 +12,7 @@ Servidor Node.js y TypeScript con Express, Prisma y PostgreSQL. Ver [alcance del
 
 ## Preparación y ejecución
 
-Usar Node.js 22 y pnpm. Para desarrollo local, crear `apps/api/.env` a partir de [`.env.example`](.env.example) y configurar una base PostgreSQL 16 vacía. Antes de aplicar migraciones a una base existente, [revisar los cambios destructivos y requisitos de ICU](docs/DATABASE.md#preparación-y-migraciones).
+Usar Node.js 22 y la versión de pnpm fijada en `packageManager` del [monorepo](../../package.json). Para desarrollo local, crear `apps/api/.env` a partir de [`.env.example`](.env.example) y configurar una base PostgreSQL 16 vacía. Antes de aplicar migraciones a una base existente, [revisar los cambios destructivos y requisitos de ICU](docs/DATABASE.md#preparación-y-migraciones).
 
 La API y la CLI de Prisma usan `process.loadEnvFile()` de Node.js para cargar `.env` desde el directorio de ejecución (`apps/api`). Las variables ya definidas en el proceso tienen prioridad. El archivo es opcional si el entorno proporciona las variables necesarias.
 
@@ -45,18 +45,20 @@ Para compilar y ejecutar el resultado: `pnpm build` y `pnpm start`. La compilaci
 
 El cliente usa un pool PostgreSQL de hasta 10 conexiones por proceso y un tiempo máximo de 5 segundos para obtener una conexión. `DATABASE_URL` debe usar el protocolo `postgres:` o `postgresql:`. Al recibir `SIGINT` o `SIGTERM`, la API cierra HTTP, espera las solicitudes activas y desconecta Prisma; el cierre tiene un límite total de 30 segundos. Docker Compose espera a que PostgreSQL esté saludable antes de iniciar el backend.
 
-Docker utiliza el contexto del monorepo: `docker build -f apps/api/Dockerfile .` desde la raíz.
+El [Dockerfile](Dockerfile) usa el contexto de la raíz del monorepo. El destino `production` ejecuta `node dist` como usuario `node` con las dependencias de producción. El destino `migrate` contiene la CLI de Prisma y ejecuta `prisma migrate deploy`. Fuera de Compose, ejecutar `migrate` con la `DATABASE_URL` de destino y comprobar que termina correctamente antes de iniciar `production`.
 
 ### Conexión con PostgreSQL de Compose
 
-En `apps/api/.env`, definir `POSTGRES_USER`, `POSTGRES_PASSWORD` y `POSTGRES_DB` para inicializar PostgreSQL en un volumen nuevo. Usar esas mismas credenciales y base en `DATABASE_URL` con el host y puerto correspondientes al proceso que se conecta:
+En `apps/api/.env`, definir `POSTGRES_USER`, `POSTGRES_PASSWORD` y `POSTGRES_DB` para inicializar PostgreSQL en un volumen nuevo. Configurar también `JWT_SECRET` y `REFRESH_TOKEN_SECRET` con valores privados y distintos. Usar las mismas credenciales y base en `DATABASE_URL` con el host y puerto correspondientes al proceso que se conecta:
 
-| Dónde se ejecuta la API o Prisma                           | Host y puerto del PostgreSQL de Compose |
-| ---------------------------------------------------------- | --------------------------------------- |
-| En el equipo, por ejemplo con `pnpm dev`                   | `localhost:5438`                        |
-| En el servicio `backend` del [Compose](docker-compose.yml) | `postgres:5432`                         |
+| Dónde se ejecuta la API o Prisma                          | Host y puerto del PostgreSQL de Compose |
+| --------------------------------------------------------- | --------------------------------------- |
+| En el equipo, por ejemplo con `pnpm dev`                  | `127.0.0.1:5438`                        |
+| En `migrate` y `backend` de [Compose](docker-compose.yml) | `postgres:5432`                         |
 
-El servicio `backend` carga `.env`, por lo que `NODE_ENV=development` del ejemplo sustituye el valor `production` de la imagen. Para verificar el comportamiento de producción, configurar `NODE_ENV=production`, secretos JWT distintos de al menos 32 caracteres y `PORT=3000`. El [Dockerfile](Dockerfile) aplica las migraciones antes de iniciar la API. `./postgres` conserva la base entre arranques; para el primer despliegue del MVP comprobar que el destino esté vacío.
+Antes de ejecutar `docker compose up --build -d` desde `apps/api`, confirmar la base de destino. Compose espera a que PostgreSQL esté saludable, ejecuta `migrate` y solo inicia `backend` si la migración termina con código 0. El directorio `./postgres` conserva los datos entre arranques. Para el primer despliegue del MVP comprobar que esté vacío.
+
+Compose fija `NODE_ENV=production`, `PORT=3000` y `LOG_FILE_ENABLED=false` para la API. El contenedor usa un sistema de archivos de solo lectura y escribe los registros en consola (`docker compose logs backend`). El puerto de PostgreSQL solo se publica en la interfaz local del equipo. Ver [comprobaciones del despliegue](docs/TESTING.md#despliegue-con-compose).
 
 ## Limitación de solicitudes
 

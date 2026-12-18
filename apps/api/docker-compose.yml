@@ -1,16 +1,13 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:16
     restart: always
-    container_name: AlluGen-db
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Define POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Define POSTGRES_DB}
     ports:
-      - "5438:5432"
+      - "127.0.0.1:5438:5432"
     volumes:
       - ./postgres:/var/lib/postgresql/data
     healthcheck:
@@ -19,24 +16,44 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
-    networks:
-      - ayllu_gen_network
+  migrate:
+    build:
+      context: ../..
+      dockerfile: apps/api/Dockerfile
+      target: migrate
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Define DATABASE_URL para postgres:5432}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
   backend:
     stop_grace_period: 35s
     build:
       context: ../..
       dockerfile: apps/api/Dockerfile
+      target: production
     restart: always
-    container_name: AlluGen-bk
     ports:
       - "3000:3000"
     depends_on:
       postgres:
         condition: service_healthy
-    networks:
-      - ayllu_gen_network
-    env_file:
-      - .env
-networks:
-  ayllu_gen_network:
-    driver: bridge
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_URL: ${DATABASE_URL:?Define DATABASE_URL para postgres:5432}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET}
+      REFRESH_TOKEN_SECRET: ${REFRESH_TOKEN_SECRET:?Define REFRESH_TOKEN_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
+      REFRESH_TOKEN_EXPIRES_IN: ${REFRESH_TOKEN_EXPIRES_IN:-30d}
+      SYNC_PUSH_LIMIT_MIB: ${SYNC_PUSH_LIMIT_MIB:-5}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_FILE_ENABLED: "false"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

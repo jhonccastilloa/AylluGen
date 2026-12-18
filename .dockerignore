@@ -6,7 +6,8 @@
 **/postgres
 **/logs
 **/coverage
-apps/mobile/android
-apps/mobile/ios
 **/build
 **/.gradle
+apps/api/src/infrastructure/database/prisma/generated
+apps/mobile/android
+apps/mobile/ios

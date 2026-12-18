@@ -1,45 +1,56 @@
-# Build context is the monorepo root, not apps/api.
-FROM node:22-slim AS builder
+# Use the monorepo root as the build context.
+FROM node:22-slim AS base
 RUN apt-get update -y \
-    && apt-get install -y openssl \
+    && apt-get install -y --no-install-recommends ca-certificates openssl \
     && rm -rf /var/lib/apt/lists/*
-RUN npm install --global pnpm@12.3.4
 WORKDIR /workspace
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY tsconfig.packages.base.json tsconfig.packages.json ./
+FROM base AS workspace
+COPY package.json ./
+RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/mobile/package.json apps/mobile/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/shared/package.json packages/shared/package.json
-# Root supplies shared build tools; app-specific dependencies stay scoped.
-RUN pnpm --filter ayllugen-workspace --filter ayllu-gen-backend... install --frozen-lockfile
 
-COPY packages/core packages/core
-COPY packages/shared packages/shared
-COPY apps/api apps/api
-RUN pnpm build:shared
+FROM workspace AS production-deps
+RUN pnpm --filter-prod ayllu-gen-backend... install --prod --frozen-lockfile
+
+FROM workspace AS build-deps
+RUN pnpm --filter ayllugen-workspace --filter ayllu-gen-backend... install --frozen-lockfile
+COPY apps/api/prisma.config.ts apps/api/
+COPY apps/api/prisma apps/api/prisma
+
+FROM build-deps AS migrate
+WORKDIR /workspace/apps/api
+USER node
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+
+FROM build-deps AS builder
+COPY tsconfig.packages.base.json tsconfig.packages.json ./
+COPY packages/core/tsconfig.json packages/core/
+COPY packages/core/src packages/core/src
+COPY packages/shared/tsconfig.json packages/shared/
+COPY packages/shared/src packages/shared/src
+COPY apps/api/tsconfig.json apps/api/
+COPY apps/api/src apps/api/src
 WORKDIR /workspace/apps/api
 # Schema generation does not connect to this placeholder database.
 RUN DATABASE_URL=postgresql://build:build@localhost:5432/build pnpm prisma:generate
+# prebuild compiles both shared packages.
 RUN pnpm build
 
-FROM node:22-slim AS production
-ENV NODE_ENV=production
-RUN apt-get update -y \
-    && apt-get install -y openssl \
-    && rm -rf /var/lib/apt/lists/*
-WORKDIR /workspace
-# Preserve pnpm's relative links and the shared runtime package.
-# Prisma migration CLI remains available; no download at container startup.
-COPY --from=builder /workspace/node_modules ./node_modules
-COPY --from=builder /workspace/packages/core ./packages/core
-COPY --from=builder /workspace/packages/shared ./packages/shared
-COPY --from=builder /workspace/apps/api/node_modules ./apps/api/node_modules
-COPY --from=builder /workspace/apps/api/package.json ./apps/api/package.json
+FROM base AS production
+ENV NODE_ENV=production LOG_FILE_ENABLED=false
+# Preserve pnpm's relative links between the API, shared packages and virtual store.
+COPY --from=production-deps /workspace/node_modules ./node_modules
+COPY --from=production-deps /workspace/packages ./packages
+COPY --from=production-deps /workspace/apps/api ./apps/api
+COPY --from=builder /workspace/packages/core/dist ./packages/core/dist
+COPY --from=builder /workspace/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /workspace/apps/api/dist ./apps/api/dist
-COPY --from=builder /workspace/apps/api/prisma ./apps/api/prisma
-COPY --from=builder /workspace/apps/api/prisma.config.ts ./apps/api/prisma.config.ts
 WORKDIR /workspace/apps/api
+USER node
 EXPOSE 3000
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && exec node dist"]
+CMD ["node", "dist"]
